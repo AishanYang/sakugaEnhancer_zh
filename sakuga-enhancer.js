@@ -1,6 +1,13 @@
 /* 中文界面层：运行时翻译本工具注入的 DOM 文本与提示，不改动业务逻辑。 */
 (function () {
-  if (window.__skZhI18nInstalled) return;
+  if (window.__skZhI18nInstalled) {
+    // 面板可能由上一次注入创建、这次只是切换显示；主动重扫已有节点。
+    if (window.__skZhSweep) {
+      setTimeout(window.__skZhSweep, 0);
+      setTimeout(window.__skZhSweep, 250);
+    }
+    return;
+  }
   window.__skZhI18nInstalled = true;
 
   var EXACT = {
@@ -400,29 +407,31 @@
     }
   }
 
+  // 注意：sakugabooru 加载的 Prototype.js 会覆盖 Array.prototype.filter/map/
+  // every/some/find，因此这里一律用普通 for 循环，不依赖那些方法。
   var observer = new MutationObserver(function (records) {
     if (busy) return;
-    var targets = [];
-    records.forEach(function (rec) {
-      var t;
+    var targets = [], i, j, t, seen;
+    for (i = 0; i < records.length; i++) {
+      var rec = records[i];
       if (rec.type === "attributes") {
         t = rec.target;
+        if (t && inScope(t) && targets.indexOf(t) < 0) targets.push(t);
       } else if (rec.type === "characterData") {
         t = rec.target.parentElement;
+        if (t && inScope(t) && targets.indexOf(t) < 0) targets.push(t);
       } else {
-        for (var i = 0; i < rec.addedNodes.length; i++) {
-          var n = rec.addedNodes[i];
-          if (n.nodeType === 1) targets.push(n);
-          else if (n.nodeType === 3 && n.parentElement) targets.push(n.parentElement);
+        var added = rec.addedNodes;
+        for (j = 0; j < added.length; j++) {
+          var n = added[j];
+          t = n.nodeType === 1 ? n : (n.nodeType === 3 && n.parentElement);
+          if (t && inScope(t) && targets.indexOf(t) < 0) targets.push(t);
         }
-        return;
       }
-      if (t) targets.push(t);
-    });
-    targets = targets.filter(function (t, i, arr) { return inScope(t) && arr.indexOf(t) === i; });
+    }
     if (!targets.length) return;
     busy = true;
-    try { targets.forEach(translateElement); }
+    try { for (i = 0; i < targets.length; i++) translateElement(targets[i]); }
     finally { busy = false; observer.takeRecords(); }
   });
   observer.observe(document.documentElement, {
@@ -434,6 +443,19 @@
   var nativeConfirm = window.confirm;
   window.alert = function (msg) { return nativeAlert.call(window, zh(String(msg))); };
   window.confirm = function (msg) { return nativeConfirm.call(window, zh(String(msg))); };
+
+  // 主动扫描已存在的面板并翻译。脚本注入时面板往往已经建好（同步执行），
+  // MutationObserver 可能漏掉初始化时就存在的节点；这里补一次全量扫描。
+  function sweep() {
+    var roots;
+    try { roots = document.querySelectorAll(SCOPE); } catch (e) { return; }
+    for (var i = 0; i < roots.length; i++) translateElement(roots[i]);
+  }
+  window.__skZhSweep = sweep;
+  sweep();
+  setTimeout(sweep, 0);
+  setTimeout(sweep, 200);
+  setTimeout(sweep, 1000);
 })();
 /*!
  * Sakuga Enhancer — bookmarklet overlay for sakugabooru.com
