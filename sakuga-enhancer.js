@@ -339,8 +339,142 @@
     [/^logged in as$/, "已登录为"]
   ];
 
+  // 内置标签中英词典：只用于「展示时追加中文」，不参与 zh() 的界面翻译，
+  // 也绝不写回 data-tag / title / 搜索状态 / 导出署名等原始值。
+  // 键统一为小写、空格转下划线，匹配时做同样规范化。
+  var TAG_ZH = {
+    // —— 常见 general tags ——
+    "original": "原创",
+    "animated": "动画",
+    "sakuga": "作画",
+    "smear": " smear 帧",
+    "smears": " smear 帧",
+    "hand_drawn": "手绘",
+    "2d": "2D",
+    "3d": "3D",
+    "cg": "CG",
+    "digital": "数字绘制",
+    "monochrome": "单色",
+    "greyscale": "灰度",
+    "detailed_background": "精细背景",
+    "background": "背景",
+    "effects": "特效",
+    "lighting": "光影",
+    "lens_flare": "镜头光晕",
+    "motion_blur": "动态模糊",
+    "speed_lines": "速度线",
+    "impact": "冲击",
+    "explosion": "爆炸",
+    "fire": "火焰",
+    "water": "水",
+    "smoke": "烟雾",
+    "rain": "雨",
+    "snow": "雪",
+    "clouds": "云",
+    "sky": "天空",
+    "night": "夜晚",
+    "sunset": "日落",
+    "sunrise": "日出",
+    "forest": "森林",
+    "nature": "自然",
+    "city": "城市",
+    "building": "建筑",
+    "interior": "室内",
+    "vehicle": "载具",
+    "car": "汽车",
+    "train": "火车",
+    "aircraft": "飞行器",
+    "sword": "剑",
+    "gun": "枪",
+    "weapon": "武器",
+    "magic": "魔法",
+    "fantasy": "奇幻",
+    "sci-fi": "科幻",
+    "scifi": "科幻",
+    "mecha": "机甲",
+    "robot": "机器人",
+    "monster": "怪物",
+    "ghost": "幽灵",
+    "horror": "恐怖",
+    "comedy": "喜剧",
+    "drama": "剧情",
+    "romance": "恋爱",
+    "action": "动作",
+    "adventure": "冒险",
+    "sports": "运动",
+    "school": "校园",
+    "military": "军事",
+    "historical": "历史",
+    "samurai": "武士",
+    "ninja": "忍者",
+    "space": "太空",
+    "underwater": "水下",
+    "dance": "舞蹈",
+    "music": "音乐",
+    "singing": "歌唱",
+    "instrument": "乐器",
+    "food": "食物",
+    "clothing": "服装",
+    "uniform": "制服",
+    "cosplay": "角色扮演",
+    "close-up": "特写",
+    "portrait": "肖像",
+    "perspective": "透视",
+    "dynamic_angle": "动态角度",
+    "foreshortening": "透视缩短",
+    "low_angle": "仰视",
+    "high_angle": "俯视",
+    "solo": "单人",
+    "1boy": "单男",
+    "1girl": "单女",
+    "2boys": "双男",
+    "2girls": "双女",
+    "multiple_boys": "多男",
+    "multiple_girls": "多女",
+    "couple": "情侣",
+    "male": "男性",
+    "female": "女性",
+    "running": "奔跑",
+    "jumping": "跳跃",
+    "fighting": "打斗",
+    "fight": "打斗",
+    "flying": "飞行",
+    "swimming": "游泳",
+    "tears": "眼泪",
+    "blood": "血",
+    "injury": "受伤",
+
+    // —— 常见画师 / 导演（罗马字标签 → 常用中文译名，仅收确信项）——
+    "yutaka_nakamura": "中村丰",
+    "tetsuya_nishio": "西尾铁也",
+    "hiroyuki_imaishi": "今石洋之",
+    "yoshiyuki_sadamoto": "贞本义行",
+    "masayuki": "摩砂雪",
+    "ichirou_itano": "板野一郎",
+    "itano_ichirou": "板野一郎",
+    "naoki_tate": "立川圣",
+    "hideaki_anno": "庵野秀明",
+    "satoshi_kon": "今敏",
+    "hayao_miyazaki": "宫崎骏",
+    "isao_takahata": "高畑勋",
+    "mamoru_hosoda": "细田守",
+    "makoto_shinkai": "新海诚",
+    "kunihiko_ikuhara": "几原邦彦",
+    "yuji_moriyama": "森山雄治",
+    "kazuto_nakazawa": "中泽一登",
+    "yoshinori_kanada": "金田伊功",
+    "artist_unknown": "未署名画师"
+  };
+
+  function tagNorm(s) { return String(s).trim().toLowerCase().replace(/\s+/g, "_"); }
+  function tagZh(raw) {
+    var k = tagNorm(raw);
+    return Object.prototype.hasOwnProperty.call(TAG_ZH, k) ? TAG_ZH[k] : null;
+  }
+
   var SCOPE = "#sk-enh-root, #sk-info-popup, .sk-media-backdrop";
-  var SKIP_TEXT = ".sk-comment-body, .sk-comment-quote, [data-tag], .sk-fname, .sk-freq-name, .sk-tagrow .name";
+  var SKIP_TEXT = ".sk-comment-body, .sk-comment-quote, [data-tag], .sk-fname, .sk-freq-name, .sk-tagrow .name, .sk-chip, .sk-facet-item .fname";
+  var TAG_SEL = ".sk-chip, .sk-tagrow .name, .sk-freq-name, .sk-mini-chip[data-tag], .sk-facet-item .fname";
   var ATTRS = ["placeholder", "title", "aria-label", "alt"];
   var busy = false;
 
@@ -407,6 +541,49 @@
     }
   }
 
+  // —— 标签中文追加 ——
+  // 只改承载标签名的那个文本节点，在其后追加 " (中文)"；绝不动 data-tag /
+  // title / 搜索状态 / 导出署名里用的原始值。用 data 属性做防重复标记。
+  function decorateTagNode(el) {
+    if (!el || el.nodeType !== 1 || !el.matches) return;
+    var isTarget = false;
+    try { isTarget = el.matches(TAG_SEL); } catch (e) { return; }
+    if (!isTarget) return;
+    if (el.getAttribute("data-sk-zh-tag") === "1") return;
+
+    var raw = "";
+    if (el.hasAttribute("data-tag")) raw = el.getAttribute("data-tag");
+    else if (el.parentElement && el.parentElement.hasAttribute && el.parentElement.hasAttribute("data-tag")) raw = el.parentElement.getAttribute("data-tag");
+    else if (el.hasAttribute("title") && el.getAttribute("title")) raw = el.getAttribute("title");
+
+    // 找到承载标签名的文本节点（搜索 chip 没有 data-tag/title，靠它取原文）
+    var textNode = null, kids = el.childNodes, k;
+    for (k = 0; k < kids.length; k++) {
+      if (kids[k].nodeType === 3 && kids[k].nodeValue.trim()) { textNode = kids[k]; break; }
+    }
+    if (!raw && textNode) raw = textNode.nodeValue.trim();
+    if (!raw) return;
+
+    var cn = tagZh(raw);
+    if (!cn || !textNode) { el.setAttribute("data-sk-zh-tag", "1"); return; }
+    if (textNode.nodeValue.indexOf(cn) >= 0) { el.setAttribute("data-sk-zh-tag", "1"); return; }
+    textNode.nodeValue = textNode.nodeValue.replace(/\s+$/, "") + " (" + cn + ") ";
+    el.setAttribute("data-sk-zh-tag", "1");
+  }
+
+  function decorateTags(root) {
+    if (!root || root.nodeType !== 1) return;
+    decorateTagNode(root);
+    var list;
+    try { list = root.querySelectorAll(TAG_SEL); } catch (e) { return; }
+    for (var i = 0; i < list.length; i++) decorateTagNode(list[i]);
+  }
+
+  function translateAndDecorate(el) {
+    translateElement(el);
+    decorateTags(el);
+  }
+
   // 注意：sakugabooru 加载的 Prototype.js 会覆盖 Array.prototype.filter/map/
   // every/some/find，因此这里一律用普通 for 循环，不依赖那些方法。
   var observer = new MutationObserver(function (records) {
@@ -431,7 +608,7 @@
     }
     if (!targets.length) return;
     busy = true;
-    try { for (i = 0; i < targets.length; i++) translateElement(targets[i]); }
+    try { for (i = 0; i < targets.length; i++) translateAndDecorate(targets[i]); }
     finally { busy = false; observer.takeRecords(); }
   });
   observer.observe(document.documentElement, {
@@ -449,7 +626,9 @@
   function sweep() {
     var roots;
     try { roots = document.querySelectorAll(SCOPE); } catch (e) { return; }
-    for (var i = 0; i < roots.length; i++) translateElement(roots[i]);
+    busy = true;
+    try { for (var i = 0; i < roots.length; i++) translateAndDecorate(roots[i]); }
+    finally { busy = false; observer.takeRecords(); }
   }
   window.__skZhSweep = sweep;
   sweep();
