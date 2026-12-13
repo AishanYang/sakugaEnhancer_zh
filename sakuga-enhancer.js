@@ -1,12 +1,21 @@
 /* 中文界面层：运行时翻译本工具注入的 DOM 文本与提示，不改动业务逻辑。 */
 (function () {
-  if (window.__skZhI18nInstalled) {
-    // 面板可能由上一次注入创建、这次只是切换显示；主动重扫已有节点。
+  // v2 = 内置标签中文词典。版本升级时允许在已打开的页面上重新完整初始化，
+  // 避免“上传了新脚本但旧标记挡住新逻辑”导致词典不生效。
+  var VERSION = 2;
+  if (!window.__skZhNativeAlert) window.__skZhNativeAlert = window.alert;
+  if (!window.__skZhNativeConfirm) window.__skZhNativeConfirm = window.confirm;
+  if (window.__skZhI18nInstalled && (window.__skZhI18nVersion || 1) >= VERSION) {
+    // 同版本且已安装：面板可能只是切换显示，主动重扫已有节点即可。
     if (window.__skZhSweep) {
       setTimeout(window.__skZhSweep, 0);
       setTimeout(window.__skZhSweep, 250);
     }
     return;
+  }
+  // 首次安装或版本升级：断开旧观察器，重新注册全部词典 / 函数 / 标记。
+  if (window.__skZhObserver && window.__skZhObserver.disconnect) {
+    try { window.__skZhObserver.disconnect(); } catch (e) {}
   }
   window.__skZhI18nInstalled = true;
 
@@ -615,9 +624,10 @@
     subtree: true, childList: true, characterData: true,
     attributes: true, attributeFilter: ATTRS
   });
+  window.__skZhObserver = observer;
 
-  var nativeAlert = window.alert;
-  var nativeConfirm = window.confirm;
+  var nativeAlert = window.__skZhNativeAlert;
+  var nativeConfirm = window.__skZhNativeConfirm;
   window.alert = function (msg) { return nativeAlert.call(window, zh(String(msg))); };
   window.confirm = function (msg) { return nativeConfirm.call(window, zh(String(msg))); };
 
@@ -631,6 +641,7 @@
     finally { busy = false; observer.takeRecords(); }
   }
   window.__skZhSweep = sweep;
+  window.__skZhI18nVersion = VERSION;
   sweep();
   setTimeout(sweep, 0);
   setTimeout(sweep, 200);
