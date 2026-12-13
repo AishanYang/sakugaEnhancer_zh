@@ -1,8 +1,8 @@
 <!doctype html>
-<html lang="en">
+<html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<title>Sakuga Enhancer — install</title>
+<title>Sakuga Enhancer 中文版 — 安装</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
   :root {
@@ -18,7 +18,7 @@
     margin: 0;
     background: var(--bg);
     color: var(--text);
-    font-family: "Helvetica Neue", Arial, sans-serif;
+    font-family: "Helvetica Neue", Arial, "Microsoft YaHei", sans-serif;
     display: flex;
     justify-content: center;
     padding: 60px 20px;
@@ -42,7 +42,6 @@
     border-radius: 8px;
     text-align: center;
   }
-  .bm-wrap.alt { margin-top: 0; }
   .bm-label {
     font-family: "Courier New", monospace;
     color: var(--amber);
@@ -69,49 +68,65 @@
   .tag { font-family: "Courier New", monospace; background: var(--panel); border: 1px solid var(--line); padding: 1px 6px; border-radius: 4px; }
   footer { margin-top: 40px; color: var(--dim); font-size: 12px; border-top: 1px solid var(--line); padding-top: 16px; }
   footer p + p { margin-top: 10px; }
+  .warn { color: var(--amber); }
 </style>
 </head>
 <body>
 <main>
-  <div class="eyebrow">FRAME BY FRAME</div>
-  <h1>Sakuga Enhancer</h1>
+  <div class="eyebrow">逐帧 · 中文版</div>
+  <h1>Sakuga Enhancer 中文版</h1>
   <p class="lede">
-    A bookmarklet that adds better search and per-animator stats on top of
-    <span class="tag">sakugabooru.com</span> — runs entirely in your browser,
-    talks directly to the site's own API, no extension or server involved.
+    一个用于 <span class="tag">sakugabooru.com</span> 的书签小工具：更强的标签搜索、原画师统计、作品/集数浏览、逐帧裁剪与合集导出。完全在浏览器端运行，直接调用站点自身的 API，无需扩展或服务器。
   </p>
 
   <div class="bm-wrap">
     <div class="bm-label">Chrome / Edge / Safari / Firefox</div>
-    <a class="bm-link" href="javascript:(function(){var s=document.createElement('script');s.src='https://punyesh.github.io/sakugaEnhancer/sakuga-enhancer.js?t='+Date.now();document.body.appendChild(s);})();" onclick="alert('Drag this to your bookmarks bar — clicking it here won\'t do anything since you\'re not on sakugabooru.com.'); return false;">
-      🎞 Sakuga Enhancer
+    <a id="bm-link" class="bm-link" href="#"
+       onclick="alert('请把这个按钮拖到书签栏 — 当前不在 sakugabooru.com，直接点击不会有反应。'); return false;">
+      🎞 Sakuga Enhancer 中文
     </a>
-    <div class="bm-hint">drag this button to your bookmarks bar</div>
+    <div class="bm-hint">把上面的按钮拖到书签栏</div>
   </div>
 
   <ol>
-    <li>Make sure your browser's bookmarks bar is visible (<b>Ctrl/Cmd+Shift+B</b> in most browsers).</li>
-    <li>Drag the button above matching your browser onto the bookmarks bar.</li>
-    <li>Go to <span class="tag">sakugabooru.com</span>.</li>
-    <li>Click the <b>Sakuga Enhancer</b> bookmark. A small panel appears bottom-right.</li>
-    <li>Use <b>Search</b> to build a tag query — the built-in <b>📊 Animator Stats</b> toggle switches to cut counts, top co-tags, and a per-year activity chart for whichever animator is in focus. Use <b>Shows</b> to browse a title season-by-season down to individual episodes, with back/forward navigation.</li>
-    <li>Click the bookmark again any time to show/hide the panel.</li>
+    <li>确认浏览器已显示书签栏（大多数浏览器为 <b>Ctrl/Cmd+Shift+B</b>）。</li>
+    <li>把上面的按钮拖到书签栏。</li>
+    <li>打开 <span class="tag">sakugabooru.com</span>。</li>
+    <li>点击 <b>Sakuga Enhancer 中文</b> 书签，右下角会出现控制面板。</li>
+    <li>用 <b>搜索</b> 组合标签查询；<b>📊 原画师统计</b> 可查看片段数、高频共现标签和逐年活跃度；<b>作品浏览</b> 可按作品、集数逐级浏览并前进/返回。</li>
+    <li>再次点击书签可显示/隐藏面板。</li>
   </ol>
 
   <footer>
-    <p>
-      Stats lookups page through up to 500 of an animator's posts, with a short pause between
-      requests, to stay light on the site's infrastructure. Uses only sakugabooru's public
-      <span class="tag">/post.json</span> and <span class="tag">/artist.json</span> endpoints.
+    <p id="host-note">
+      这个书签每次点击都会从本页推导出的地址 <span class="tag" id="js-url">…</span> 加载真正脚本，而不是把整段代码塞进书签地址，因此脚本更新后无需重新安装。
     </p>
     <p>
-      This bookmark works by fetching the actual script from
-      <span class="tag">https://punyesh.github.io/sakugaEnhancer/sakuga-enhancer.js</span> each time you click it, rather than storing the
-      whole thing in the bookmark itself — so it always runs whatever's currently published here,
-      no need to ever re-install after an update. If sakugabooru.com's security policy ever blocks
-      loading scripts from other sites, this may fail silently — if that happens, let me know.
+      统计查询最多分页读取某位原画师的 500 条帖子，并在请求间短暂停顿，以减轻站点负担。仅使用 sakugabooru 公开的
+      <span class="tag">/post.json</span> 与 <span class="tag">/artist.json</span> 接口。
+    </p>
+    <p class="warn">
+      注意：本页必须通过 https:// 地址（如 GitHub Pages）打开后再拖书签。若用本地 file:// 打开，生成的书签指向本地文件，在 sakugabooru.com 上会被浏览器拦截。若 sakugabooru.com 的安全策略阻止加载外部脚本，也会静默失败，请检查浏览器控制台。
     </p>
   </footer>
 </main>
+
+<script>
+(function () {
+  // 用安装页自身 URL 推导出脚本的绝对地址，写进书签 href。
+  var page = location.href.split('?')[0].split('#')[0];
+  var dir = page.slice(0, page.lastIndexOf('/') + 1);
+  var jsUrl = dir + 'sakuga-enhancer.js';
+
+  // JSON.stringify 生成带双引号的合法 JS 字符串字面量，避免 URL 中的特殊字符破坏代码。
+  var loader = 'javascript:(function(){var s=document.createElement(\'script\');' +
+    's.src=' + JSON.stringify(jsUrl) + "+'?t='+Date.now();document.body.appendChild(s);})();";
+
+  var link = document.getElementById('bm-link');
+  if (link) link.setAttribute('href', loader);
+  var foot = document.getElementById('js-url');
+  if (foot) foot.textContent = jsUrl;
+})();
+</script>
 </body>
 </html>

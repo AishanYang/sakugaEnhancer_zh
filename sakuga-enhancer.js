@@ -1,3 +1,440 @@
+/* 中文界面层：运行时翻译本工具注入的 DOM 文本与提示，不改动业务逻辑。 */
+(function () {
+  if (window.__skZhI18nInstalled) return;
+  window.__skZhI18nInstalled = true;
+
+  var EXACT = {
+    // 面板与主导航
+    "Sakuga Enhancer only works on sakugabooru.com — navigate there first.": "Sakuga Enhancer 仅适用于 sakugabooru.com — 请先访问该站点。",
+    "Search": "搜索",
+    "Shows": "作品浏览",
+    "Pools": "合集",
+    "Results": "结果",
+    "▤ Results": "▤ 结果",
+    "Animator Stats": "原画师统计",
+    "▥ Animator Stats": "▥ 原画师统计",
+    "My Pools": "我的合集",
+    "Public Pools": "公开合集",
+    "Comments": "评论",
+    "Filter": "筛选",
+    "reset": "重置",
+    "retry": "重试",
+    "Go": "前往",
+    "Look up": "查询",
+    "Create": "创建",
+    "close": "关闭",
+    "Close": "关闭",
+    "close (Esc)": "关闭（Esc）",
+    "cancel": "取消",
+    "continue": "继续",
+    "Export": "导出",
+    "Export Clips": "导出片段",
+    "Export Result": "导出结果",
+    "Delete": "删除",
+    "View on site ↗": "在网站上查看 ↗",
+    "Start over": "重新开始",
+    "Add to Pool": "添加到合集",
+    "Copy Link": "复制链接",
+    "✓ copied": "✓ 已复制",
+    "new pool name": "新合集名称",
+    "search pools": "搜索合集",
+    "no pools yet": "暂无合集",
+    "no clips yet": "暂无片段",
+    "no pools found": "未找到合集",
+    "no posts in this pool.": "该合集中没有帖子。",
+    "remove from this pool": "从此合集中移除",
+    "no comments yet": "暂无评论",
+    "anonymous": "匿名用户",
+    "added": "已添加",
+
+    // 搜索
+    "top score": "最高评分",
+    "lowest score": "最低评分",
+    "newest": "最新",
+    "oldest": "最早",
+    "random": "随机",
+    "add a tag, press enter": "输入标签，按回车",
+    "new random set": "重新随机",
+    "animator name, e.g. yutaka_nakamura": "原画师名称，例如 yutaka_nakamura",
+    "Add a tag above and press Enter to search.": "在上方添加标签并按回车搜索。",
+    "no clips left after filtering": "筛选后没有剩余片段",
+    "no posts matched those tags": "没有匹配这些标签的帖子",
+    "hides clips carrying an unchecked tag — most clips carry several, so unchecking just one still leaves the rest visible": "取消勾选的标签会隐藏对应片段 — 多数片段带有多个标签，因此只取消一个仍会显示其余片段",
+
+    // 标签与卡片
+    "Animator": "原画师",
+    "Animator — untagged": "原画师 — 未标注",
+    "not credited on this post": "此帖未标注",
+    "tags & info": "标签与信息",
+    "▶ clip": "▶ 片段",
+    "source ↗": "来源 ↗",
+    "view post ↗": "查看帖子 ↗",
+    "▲": "▲",
+
+    // 播放器 / 裁剪 / 下载
+    "lock clip size — resizing the panel adds/removes clips per row instead of resizing them": "锁定片段尺寸 — 调整面板大小时每行增减片段数量，而不缩放片段",
+    "reset size and position": "重置尺寸和位置",
+    "drag to resize": "拖动调整大小",
+    "Mark In": "标记入点",
+    "Mark Out": "标记出点",
+    "in: —": "入点：—",
+    "out: —": "出点：—",
+    "set the trim start to the current playhead position": "将当前播放位置设为裁剪起点",
+    "set the trim end to the current playhead position": "将当前播放位置设为裁剪终点",
+    "mark a range first — then watch just that range on a loop": "请先标记区间 — 然后仅循环播放该区间",
+    "▶ Play range": "▶ 播放区间",
+    "❚❚ Pause range": "❚❚ 暂停区间",
+    "clear the marked range": "清除已标记区间",
+    "clear the marked range — buttons below go back to acting on the full clip": "清除已标记区间 — 下方按钮将重新作用于完整片段",
+    "⬇ Download Full": "⬇ 下载完整片段",
+    "⬇ Download Trim": "⬇ 下载裁剪片段",
+    "⬇ Download": "⬇ 下载",
+    "mark a range above first": "请先在上方标记区间",
+    "Use This Range": "使用此区间",
+    "downloads the original file, unmodified": "下载未经修改的原始文件",
+    "downloads the grid exactly as generated": "按生成结果原样下载网格",
+    "mark a range above first — trims to it and downloads the result (takes a moment)": "请先在上方标记区间 — 按区间裁剪并下载结果（稍等片刻）",
+    "trims to your marked range and downloads the result (takes a moment)": "按标记区间裁剪并下载结果（稍等片刻）",
+    "mark a range above first — trims the grid to it and downloads the result": "请先在上方标记区间 — 按区间裁剪网格并下载结果",
+    "trims the grid to your marked range and downloads the result (takes a moment)": "按标记区间裁剪网格并下载结果（稍等片刻）",
+    "frame-accurate (re-encodes — slower, but exact; unchecked is a fast copy that may drift a few frames)": "精确到帧（重新编码 — 较慢但精确；不勾选则快速复制，可能偏差数帧）",
+    "more options (format, quality)": "更多选项（格式、画质）",
+    "format": "格式",
+    "size": "尺寸",
+    "crf": "CRF",
+    "fps": "帧率",
+    "Source": "原始",
+    "mute audio": "静音",
+    "lower = better quality, bigger file": "数值越低画质越好，文件越大",
+    "optional: mark a start/end below to trim the exported grid itself before downloading.": "可选：在下方标记起点/终点，下载前裁剪导出的网格。",
+    "optional: use the frame controls above to find a start/end point, mark them below, then Download/Share Trim will cut exactly that range.": "可选：使用上方逐帧控件找到起点/终点并在下方标记，然后“下载/分享裁剪”会精确截取该区间。",
+    "use the frame controls above to find a start/end point, mark them below, then Use This Range to send it back to the grid clip.": "使用上方逐帧控件找到起点/终点并在下方标记，然后点击“使用此区间”传回网格片段。",
+
+    // 逐帧控制
+    "back ~1s": "后退约 1 秒",
+    "back 10 frames": "后退 10 帧",
+    "previous frame ( , )": "上一帧（,）",
+    "next frame ( . )": "下一帧（.）",
+    "forward 10 frames": "前进 10 帧",
+    "forward ~1s": "前进约 1 秒",
+    "back 1 second (24 frames)": "后退 1 秒（24 帧）",
+    "back 10 frames (Shift + ←)": "后退 10 帧（Shift + ←）",
+    "previous frame ( , or ← )": "上一帧（, 或 ←）",
+    "next frame ( . or → )": "下一帧（. 或 →）",
+    "forward 10 frames (Shift + →)": "前进 10 帧（Shift + →）",
+    "forward 1 second (24 frames)": "前进 1 秒（24 帧）",
+    "frame of the exported video (24 frames a second)": "导出视频的帧（每秒 24 帧）",
+    "click to jump": "点击跳转",
+    "play the result as it will export (muted preview; Space also plays and pauses)": "按导出效果播放（静音预览；空格键也可播放/暂停）",
+    "▶ Play preview": "▶ 预览播放",
+    "❚❚ Pause": "❚❚ 暂停",
+
+    // 作品浏览
+    "search a show or movie title": "搜索作品或电影标题",
+    "← Back": "← 返回",
+    "← back to episode list": "← 返回剧集列表",
+    "← back to previous search": "← 返回上一次搜索",
+    "previous search": "上一次搜索",
+    "Forward →": "前进 →",
+    "No source listed": "未列出来源",
+    "Movie": "电影",
+    "OVA": "OVA",
+    "Opening": "片头",
+    "Ending": "片尾",
+    "PV / Trailer": "PV / 预告",
+    "Other / uncategorized": "其他 / 未分类",
+    "Most Frequently Tagged ▾": "高频标签 ▾",
+    "ⓘ how this works": "ⓘ 工作原理",
+    "know the episode number? jump straight to it, e.g. 1000": "知道集数？直接跳转，例如 1000",
+    "loading tag dictionary…": "正在加载标签词典…",
+    "couldn't load sakugabooru's tag list right now — try again in a moment": "暂时无法加载 sakugabooru 的标签列表 — 请稍后重试",
+    "no show tags found among these cuts.": "这些片段中未找到作品标签。",
+    "no animator tags found in the sample.": "抽样中未找到原画师标签。",
+    "sampled this show's entire post history — nothing more to scan": "已抽样该作品的全部帖子历史 — 没有更多可扫描",
+    "scanning further back… (may take a few seconds)": "正在扫描更早的帖子…（可能需要几秒）",
+    "episode grouping below is parsed from each post's source text (the": "下方集数分组由每个帖子的来源文本解析而来（",
+    "\"Title #12\" convention), sampled from the": "“标题 #12” 约定），抽样自最近标注的",
+    "most recently tagged": "最近标注的",
+    "most": "最近",
+    "recently tagged": "标注的",
+    "posts — not chronological by episode, so which numbers show up is down to tagging activity, not air order": "个帖子 — 不按集数时间顺序，因此出现的集数取决于标注活跃度，而非播出顺序",
+    "(that's why the list might skip straight from Episode 357 to 1056 instead of starting at 1).": "（所以列表可能直接从第 357 集跳到第 1056 集，而不是从 1 开始）。",
+    "Anything that isn't a recognizable episode/OP/ED/movie marker (like individual social-media credit": "任何无法识别为集数/OP/ED/电影标记的内容（例如单独的社交媒体署名",
+    "links) gets grouped into one \"Other\" bucket. For a specific known episode, use the jump box below —": "链接）都会归入一个“其他”分组。若已知具体集数，请使用下方跳转框 —",
+    "it searches directly rather than relying on this sample.": "它会直接搜索，而不依赖此抽样。",
+
+    // 统计
+    "pulling posts… (paced, may take a few seconds)": "正在获取帖子…（限速，可能需要几秒）",
+    "← back to results": "← 返回搜索结果",
+    "cuts found": "找到的片段",
+    "avg score": "平均评分",
+    "most frequent shows": "最常见作品",
+    "upload year ⓘ": "上传年份 ⓘ",
+    "Based on when each post was added/tagged on sakugabooru, not when the original episode aired — a 2005 cut uploaded in 2021 shows up as 2021 here.": "依据帖子在 sakugabooru 上添加/标注的时间，而非原集数播出时间 — 2005 年的片段若在 2021 年上传，这里会显示为 2021 年。",
+    "most frequent co-tags — use Search's filter grid to narrow by these": "高频共现标签 — 可在搜索的筛选网格中据此缩小范围",
+
+    // 加载 / 状态
+    "loading tag info…": "正在加载标签信息…",
+    "loading comments…": "正在加载评论…",
+    "loading more…": "正在加载更多…",
+    "loading pools…": "正在加载合集…",
+    "loading posts…": "正在加载帖子…",
+    "loading…": "正在加载…",
+    "fetching…": "获取中…",
+    "checking…": "检查中…",
+    "posting…": "发表中…",
+    "starting…": "启动中…",
+    "GIF 1 of 2: building palette…": "GIF 第 1/2 步：生成调色板…",
+    "GIF 2 of 2: encoding…": "GIF 第 2/2 步：编码…",
+    "checking clip lengths…": "检查片段长度…",
+    "loading video tool… (first time only, your browser caches it after this)": "正在加载视频工具…（仅首次，之后浏览器会缓存）",
+    "trimming (re-encoding for frame accuracy — slower)…": "裁剪中（为精确到帧重新编码 — 较慢）…",
+    "trimming (fast mode)…": "裁剪中（快速模式）…",
+    "this needs a one-time ~25–30MB download (your browser caches it afterward, so this only happens once) —": "这需要一次性下载约 25–30MB（之后浏览器会缓存，只需下载一次） —",
+
+    // 评论与登录
+    "Log In": "登录",
+    "Log in to comment": "登录后评论",
+    "Post Comment": "发表评论",
+    "log out": "退出登录",
+    "write a comment…": "写一条评论…",
+    "username": "用户名",
+    "password": "密码",
+    "username or password is incorrect": "用户名或密码不正确",
+    "rate 1-3 stars — click again anytime to change your rating": "评分 1–3 星 — 随时再次点击可更改",
+    "clear your rating": "清除评分",
+    "copy a link to this post": "复制此帖链接",
+    "add this clip to a pool": "将此片段加入合集",
+
+    // 导出编排器
+    "Export clips": "导出片段",
+    "Layout": "布局",
+    "First clip": "首个片段",
+    "Shorter clips": "较短片段",
+    "Labels": "标签文字",
+    "Label position": "标签位置",
+    "or drag the label in the preview": "也可在预览中拖动标签",
+    "Music": "音乐",
+    "+ Add audio": "+ 添加音频",
+    "+ Local clips": "+ 本地片段",
+    "add video files from your computer (or drop them on the list)": "从电脑添加视频文件（也可拖到列表中）",
+    "Clips": "片段",
+    "Grid": "网格",
+    "Back to back": "连播",
+    "Landscape": "横屏",
+    "Portrait": "竖屏",
+    "Same size": "同样大小",
+    "Featured": "重点展示",
+    "Replay": "循环播放",
+    "Hold last frame": "停留在最后一帧",
+    "Off": "关闭",
+    "Animator names": "原画师姓名",
+    "Outline": "描边",
+    "Box": "底色框",
+    "Play once": "播放一次",
+    "Loop": "循环",
+    "Trim": "裁剪",
+    "Label": "标签",
+    "end": "结束点",
+    "Pick in video": "在视频中选取",
+    "Duplicate": "复制",
+    "Remove": "移除",
+    "clear trim": "清除裁剪",
+    "an export needs at least 2 clips": "导出至少需要 2 个片段",
+    "no animator tag — type a label": "无原画师标签 — 请输入文字",
+    "no animator tag on this clip: open it and type a label": "此片段没有原画师标签：请打开并输入文字",
+    "label:": "标签位置：",
+    "on every clip": "（应用于所有片段）",
+    "Drag a clip to rearrange": "拖动片段可重新排序",
+    "remove this track": "移除此音轨",
+    "drag to reorder, or focus and press Up / Down. Enter opens the clip": "拖动可重新排序，或聚焦后按上/下方向键；回车打开片段",
+    "open the clip, mark a range, send it back here": "打开片段、标记区间并传回此处",
+    "add this clip again right after, e.g. to show a different segment": "在其后再次添加此片段，例如展示另一段",
+    "forget the saved setup for this pool and begin again": "忘记此合集保存的设置并重新开始",
+    "Picked up where you left off. Start over (bottom) clears it.": "已恢复上次的设置。点击底部的“重新开始”可清空。",
+    "Start over? This clears the order, trims, labels, music and local clips set up for this pool.": "重新开始？这会清除当前合集的顺序、裁剪、标签、音乐和本地片段设置。",
+    "need at least 1 video clip in this pool to export — more can be added from your computer in the export window.": "此合集至少需要 1 个视频片段才能导出 — 可在导出窗口中添加电脑上的视频。",
+
+    // 标签位置名称
+    "left": "左",
+    "right": "右",
+    "centre": "居中",
+    "top": "上",
+    "bottom": "下",
+    "middle": "中部",
+    "bottom left": "左下",
+    "bottom centre": "下中",
+    "bottom right": "右下",
+    "middle left": "中左",
+    "middle right": "中右",
+    "top left": "左上",
+    "top centre": "上中",
+    "top right": "右上",
+    "custom position": "自定义位置"
+  };
+
+  var PATTERNS = [
+    [/^▥ Stats: (.+)$/, "▥ 统计：$1"],
+    [/^Tags \((\d+)\)$/, "标签（$1）"],
+    [/^loading (.+)…$/, "正在加载 $1…"],
+    [/^reading (.+)…$/, "正在读取 $1…"],
+    [/^couldn't load more: (.+)$/, "无法加载更多：$1"],
+    [/^couldn't load comments — (.+)$/, "无法加载评论：$1"],
+    [/^couldn't scan further: (.+)$/, "无法继续扫描：$1"],
+    [/^failed to open post: (.+)$/, "打开帖子失败：$1"],
+    [/^post #(\d+) not found$/, "未找到帖子 #$1"],
+    [/^rating failed: (.+)$/, "评分失败：$1"],
+    [/^login failed: (.+)$/, "登录失败：$1"],
+    [/^failed to post: (.+)$/, "发表失败：$1"],
+    [/^export failed: (.+)$/, "导出失败：$1"],
+    [/^trim failed: (.+)$/, "裁剪失败：$1"],
+    [/^error: (.+)$/, "错误：$1"],
+    [/^video tool took too long to start(.*)$/, "视频工具启动超时$1"],
+    [/^in: (.+)$/, "入点：$1"],
+    [/^out: (.+)$/, "出点：$1"],
+    [/^← back to (.+)$/, "← 返回 $1"],
+    [/^Most Frequently Tagged (▾|▴)$/, "高频标签 $1"],
+    [/^related \((\d+)\) (▾|▴)$/, "相关（$1）$2"],
+    [/^related \((\d+)\)$/, "相关（$1）"],
+    [/^loading tag dictionary… \((\d+) so far\)$/, "正在加载标签词典…（已加载 $1）"],
+    [/^no posts found for tag "(.+)" — check the exact tag spelling on the site's artist page$/, "未找到标签“$1”对应的帖子 — 请核对站点原画师页面上的标签拼写"],
+    [/^no tags contain "(.+)" — sakugabooru search is substring-based, not fuzzy, so try the full romanized title rather than a nickname or abbreviation$/, "没有标签包含“$1” — sakugabooru 的搜索是子串匹配而非模糊匹配，请尝试完整的罗马字标题，而不是昵称或缩写"],
+    [/^no posts sampled for "(.+)"$/, "未抽样到“$1”的帖子"],
+    [/^showing (\d+) sampled post\(s\) with non-standard source text — not a complete search, just what turned up while sampling this show\.$/, "正在显示 $1 条来源文本非标准格式的抽样帖子 — 这不是完整搜索，只是抽样此作品时发现的结果。"],
+    [/^capped at (\d+) most relevant posts to keep this quick & light on the server$/, "上限为最相关的 $1 条帖子，以保持快速并减轻服务器负担"],
+    [/^scan further back \(\+(\d+) more posts, currently (\d+)\)$/, "扫描更早的帖子（再增加 $1 条，当前 $2 条）"],
+    [/^sampled this show's entire post history — nothing more to scan$/, "已抽样该作品的全部帖子历史 — 没有更多可扫描"],
+    [/^(\d+) posts$/, "$1 篇帖子"],
+    [/^(\d+) clips?$/, "$1 个片段"],
+    [/^(\d+) sampled · browse only$/, "已抽样 $1 · 仅浏览"],
+    [/^(\d+) sampled$/, "已抽样 $1"],
+    [/^\+(\d+) more$/, "另有 $1 位"],
+    [/^user #(\d+)$/, "用户 #$1"],
+    [/^Episode (\d+)$/, "第 $1 集"],
+    [/^\+ Add clip \((\d+) left\)$/, "+ 添加片段（剩余 $1）"],
+    [/^end \((.+)\)$/, "结束点（$1）"],
+    [/^delete "(.+)"\?$/, "删除“$1”？"],
+    [/^done in ([\d.]+)s(?: \(([\d.]+) MB\))?$/, function (m) { return "耗时 " + m[1] + " 秒" + (m[2] ? "（" + m[2] + " MB）" : ""); }],
+    [/^done — (\d+)×(\d+)px, (\d+) clips\.$/, "完成 — $1×$2 像素，$3 个片段。"],
+    [/^fetching clip (\d+) of (\d+)…$/, "正在获取片段 $1/$2…"],
+    [/^trimming clip (\d+) of (\d+)…$/, "正在裁剪片段 $1/$2…"],
+    [/^combining (\d+) music tracks…$/, "正在合并 $1 条音轨…"],
+    [/^(joining clips|compositing grid) \(this can take a while\)…$/, function (m) { return (m[1] === "joining clips" ? "正在拼接片段" : "正在合成网格") + "（可能需要一段时间）…"; }],
+    [/^exporting (.+)… \(re-encoding — can take a while for long or large clips\)$/, "正在导出 $1…（重新编码，较长或较大的片段可能耗时较久）"],
+    [/^Clip (\d+) of (\d+) · drag the strip to reorder$/, "第 $1/$2 个片段 · 拖动条带可重新排序"],
+    [/^(\d+) clips back to back$/, "$1 个片段连播"],
+    [/^(\d+) clips: 1 featured + (\d+)×(\d+)$/, "$1 个片段：1 个重点展示 + $2×$3"],
+    [/^(\d+) clips in a (\d+)×(\d+) grid$/, "$1 个片段，$2×$3 网格"],
+    [/^more than (\d+) clips gets slow and memory-heavy$/, "超过 $1 个片段会变慢且占用大量内存"],
+    [/^Skipped (.+)\.$/, "已跳过：$1。"],
+    [/^Played back to back from the start, cut to the length of the video(?: \((\d+) tracks max\))?\.$/, function (m) { return "从开头依次播放，并按视频长度裁剪" + (m[1] ? "（最多 " + m[1] + " 条音轨）" : "") + "。"; }],
+    [/^(\d+) of (\d+)$/, "$1 / $2"],
+    [/^logged in as$/, "已登录为"]
+  ];
+
+  var SCOPE = "#sk-enh-root, #sk-info-popup, .sk-media-backdrop";
+  var SKIP_TEXT = ".sk-comment-body, .sk-comment-quote, [data-tag], .sk-fname, .sk-freq-name, .sk-tagrow .name";
+  var ATTRS = ["placeholder", "title", "aria-label", "alt"];
+  var busy = false;
+
+  function zh(s) {
+    if (typeof s !== "string" || !s) return s;
+    var m = /^(\s*)([\s\S]*?)(\s*)$/.exec(s);
+    var lead = m[1], core = m[2], trail = m[3];
+    if (!core) return s;
+    var out = null;
+    if (Object.prototype.hasOwnProperty.call(EXACT, core)) {
+      out = EXACT[core];
+    } else {
+      for (var i = 0; i < PATTERNS.length; i++) {
+        var r = PATTERNS[i][0].exec(core);
+        if (!r) continue;
+        out = typeof PATTERNS[i][1] === "function" ? PATTERNS[i][1](r) : core.replace(PATTERNS[i][0], PATTERNS[i][1]);
+        break;
+      }
+    }
+    return (out === null || out === core) ? s : lead + out + trail;
+  }
+
+  function inScope(el) {
+    return !!(el && el.closest && el.closest(SCOPE));
+  }
+
+  function translateTextNode(node) {
+    var el = node.parentElement;
+    if (!inScope(el) || el.closest(SKIP_TEXT)) return;
+    var out = zh(node.nodeValue);
+    if (out !== node.nodeValue) node.nodeValue = out;
+  }
+
+  function translateAttrs(el) {
+    if (!el || (el.closest && el.closest(SKIP_TEXT))) return;
+    for (var a = 0; a < ATTRS.length; a++) {
+      var name = ATTRS[a];
+      if (name === "title" && (el.classList.contains("sk-card") || el.hasAttribute("data-tag"))) continue;
+      var val = el.getAttribute(name);
+      if (val === null) continue;
+      var out = zh(val);
+      if (out !== val) el.setAttribute(name, out);
+    }
+  }
+
+  function translateElement(el) {
+    if (!el || el.nodeType !== 1) return;
+    if (!inScope(el)) return;
+    var elemWalker = document.createTreeWalker(el, NodeFilter.SHOW_ELEMENT, null, false);
+    var cur = el;
+    translateAttrs(cur);
+    while ((cur = elemWalker.nextNode())) translateAttrs(cur);
+    var walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, {
+      acceptNode: function (n) {
+        var p = n.parentElement;
+        if (!p || p.closest(SKIP_TEXT)) return NodeFilter.FILTER_REJECT;
+        return NodeFilter.FILTER_ACCEPT;
+      }
+    }, false);
+    var node;
+    while ((node = walker.nextNode())) {
+      var converted = zh(node.nodeValue);
+      if (converted !== node.nodeValue) node.nodeValue = converted;
+    }
+  }
+
+  var observer = new MutationObserver(function (records) {
+    if (busy) return;
+    var targets = [];
+    records.forEach(function (rec) {
+      var t;
+      if (rec.type === "attributes") {
+        t = rec.target;
+      } else if (rec.type === "characterData") {
+        t = rec.target.parentElement;
+      } else {
+        for (var i = 0; i < rec.addedNodes.length; i++) {
+          var n = rec.addedNodes[i];
+          if (n.nodeType === 1) targets.push(n);
+          else if (n.nodeType === 3 && n.parentElement) targets.push(n.parentElement);
+        }
+        return;
+      }
+      if (t) targets.push(t);
+    });
+    targets = targets.filter(function (t, i, arr) { return inScope(t) && arr.indexOf(t) === i; });
+    if (!targets.length) return;
+    busy = true;
+    try { targets.forEach(translateElement); }
+    finally { busy = false; observer.takeRecords(); }
+  });
+  observer.observe(document.documentElement, {
+    subtree: true, childList: true, characterData: true,
+    attributes: true, attributeFilter: ATTRS
+  });
+
+  var nativeAlert = window.alert;
+  var nativeConfirm = window.confirm;
+  window.alert = function (msg) { return nativeAlert.call(window, zh(String(msg))); };
+  window.confirm = function (msg) { return nativeConfirm.call(window, zh(String(msg))); };
+})();
 /*!
  * Sakuga Enhancer — bookmarklet overlay for sakugabooru.com
  * Runs same-origin, hits the site's own Moebooru JSON API (/post.json, /artist.json).
