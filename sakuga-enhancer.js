@@ -2059,7 +2059,7 @@
   }
 
   // ===================== SEARCH TAB =====================
-  var searchState = { tags: [], order: 'date', rating: '' };
+  var searchState = { tags: [], order: 'date', rating: '', dateRange: 'all', minScore: '' };
   var searchViewMode = 'results'; // 'results' | 'stats'
 
   function tagsEqual(a, b) {
@@ -2111,6 +2111,16 @@
           '</select>' +
           '<button class="sk-icon-btn" id="sk-reroll" type="button" title="new random set" style="display:none">&#8635;</button>' +
         '</div>' +
+        '<div class="sk-row" id="sk-filter-row">' +
+          '<select class="sk-select" id="sk-date-range" title="按投稿时间筛选">' +
+            '<option value="all">全部时间</option>' +
+            '<option value="7">近 7 天</option>' +
+            '<option value="30">近 30 天</option>' +
+            '<option value="90">近 3 个月</option>' +
+            '<option value="365">近 1 年</option>' +
+          '</select>' +
+          '<input class="sk-input" id="sk-min-score" type="number" min="0" step="1" placeholder="最低得分" title="只显示得分不低于此值的切片">' +
+        '</div>' +
         '<div class="sk-chips" id="sk-chips"></div>' +
         '<div class="sk-suggest-list" id="sk-tag-suggestions" style="display:none"></div>' +
       '</div>' +
@@ -2129,6 +2139,25 @@
       autoSearch(0);
     };
     body.querySelector('#sk-reroll').onclick = function () { searchNow(false); };
+
+    // 时间范围 / 最低得分筛选：改动即重新搜索（下推为 post.json 的元标签）
+    var dateSel = body.querySelector('#sk-date-range');
+    dateSel.value = searchState.dateRange;
+    dateSel.onchange = function (e) {
+      searchState.dateRange = e.target.value;
+      searchNow(false);
+    };
+    var scoreInput = body.querySelector('#sk-min-score');
+    scoreInput.value = searchState.minScore;
+    var scoreDebounce = null;
+    scoreInput.oninput = function (e) {
+      var val = String(e.target.value).trim();
+      clearTimeout(scoreDebounce);
+      scoreDebounce = setTimeout(function () {
+        searchState.minScore = val;
+        searchNow(false);
+      }, 500);
+    };
 
     // Searching is automatic: Enter adds what's typed as a tag and searches (on an empty
     // box it re-runs the current search, which re-rolls "random"); picking a suggestion,
@@ -2231,7 +2260,8 @@
     ensureResultsMarkup();
 
     // Reuse an exact cached result if nothing's changed since we last saw this tab.
-    if (searchCache && tagsEqual(searchCache.tags, searchState.tags) && searchCache.order === searchState.order) {
+    if (searchCache && tagsEqual(searchCache.tags, searchState.tags) && searchCache.order === searchState.order &&
+        searchCache.dateRange === searchState.dateRange && String(searchCache.minScore || '') === String(searchState.minScore || '')) {
       paintSearchResults(searchCache);
     // Otherwise, if Stats just identified an animator we haven't searched yet, sync to it.
     } else if (sync.artistTag && !(searchCache && searchCache.tags.indexOf(sync.artistTag) !== -1)) {
@@ -4563,9 +4593,15 @@
         if (!entry) return;
         searchState.tags = entry.tags.slice();
         searchState.order = entry.order;
+        searchState.dateRange = entry.dateRange || 'all';
+        searchState.minScore = entry.minScore || '';
         searchOrigin = entry.origin;
         var orderSel = body.querySelector('#sk-order');
         if (orderSel) orderSel.value = entry.order;
+        var dateSelBack = body.querySelector('#sk-date-range');
+        if (dateSelBack) dateSelBack.value = searchState.dateRange;
+        var scoreInputBack = body.querySelector('#sk-min-score');
+        if (scoreInputBack) scoreInputBack.value = searchState.minScore;
         renderChips();
         runSearch({ noHistory: true });
       };
@@ -4788,6 +4824,28 @@
   }
 
   var searchSeq = 0; // only the newest search may paint — quick successive changes can't show stale results
+
+  // 把「时间范围 / 最低得分」筛选转成 Moebooru 元标签，下推到 post.json。
+  // 服务端过滤能让无限翻页、order:random/score 等排序都自动生效，不必在前端二次过滤。
+  function filterMetaTags(dateRange, minScore) {
+    var dr = (dateRange === undefined) ? searchState.dateRange : dateRange;
+    var ms = (minScore === undefined) ? searchState.minScore : minScore;
+    var meta = '';
+    if (dr && dr !== 'all' && /^\d+$/.test(String(dr))) {
+      var days = parseInt(dr, 10);
+      if (days > 0) {
+        var d = new Date(Date.now() - days * 86400000);
+        var y = d.getFullYear();
+        var m = ('0' + (d.getMonth() + 1)).slice(-2);
+        var day = ('0' + d.getDate()).slice(-2);
+        meta += ' date:>' + y + '-' + m + '-' + day;
+      }
+    }
+    ms = String(ms || '').trim();
+    if (ms !== '' && /^\d+$/.test(ms) && parseInt(ms, 10) > 0) meta += ' score:>' + (parseInt(ms, 10) - 1);
+    return meta;
+  }
+
   function runSearch(opts) {
     opts = opts || {};
     var mySeq = ++searchSeq;
@@ -4798,7 +4856,8 @@
       if (searchOrigin) {
         searchHistory = [];
       } else if (searchCache && !tagsEqual(searchCache.tags, searchState.tags)) {
-        searchHistory.push({ tags: searchCache.tags.slice(), order: searchCache.order, origin: searchCache.origin || null });
+        searchHistory.push({ tags: searchCache.tags.slice(), order: searchCache.order, origin: searchCache.origin || null,
+          dateRange: searchCache.dateRange || 'all', minScore: searchCache.minScore || '' });
         if (searchHistory.length > 20) searchHistory.shift();
       }
     }
@@ -4812,7 +4871,9 @@
     body.querySelector('#sk-filter-toggle').classList.remove('open');
     var tagsSnapshot = searchState.tags.slice();
     var orderSnapshot = searchState.order;
-    var tagQuery = tagsSnapshot.join(' ') + ' order:' + orderSnapshot;
+    var dateRangeSnapshot = searchState.dateRange;
+    var minScoreSnapshot = String(searchState.minScore || '');
+    var tagQuery = tagsSnapshot.join(' ') + ' order:' + orderSnapshot + filterMetaTags();
     var PAGE_SIZE = 24;
 
     return getJSON('/post.json?limit=' + PAGE_SIZE + '&tags=' + encodeURIComponent(tagQuery.trim()))
@@ -4822,7 +4883,7 @@
           tags: tagsSnapshot, order: orderSnapshot, posts: posts, excluded: {}, soloOnly: false,
           facetTags: computeFacetTags(posts, tagsSnapshot),
           page: 1, pageSize: PAGE_SIZE, hasMore: posts.length === PAGE_SIZE, loadingMore: false,
-          origin: searchOrigin
+          origin: searchOrigin, dateRange: dateRangeSnapshot, minScore: minScoreSnapshot
         };
         searchOrigin = null; // consumed — only applies to the search that was pending when set
         paintSearchResults(searchCache);
@@ -4901,7 +4962,7 @@
     cache.loadingMore = true;
     paintSearchResults(cache); // repaint immediately so the button shows a loading state
     var nextPage = cache.page + 1;
-    var tagQuery = cache.tags.join(' ') + ' order:' + cache.order;
+    var tagQuery = cache.tags.join(' ') + ' order:' + cache.order + filterMetaTags(cache.dateRange, cache.minScore);
     getJSON('/post.json?limit=' + cache.pageSize + '&page=' + nextPage + '&tags=' + encodeURIComponent(tagQuery.trim()))
       .then(function (posts) {
         cache.posts = cache.posts.concat(posts);
