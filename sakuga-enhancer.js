@@ -4254,6 +4254,14 @@
   // Separators: - , –(en dash), ~ , ～(fullwidth), 〜 , to
   var TL_LINE_RE = /^\s*((?:\d{1,2}:)?\d{1,2}:\d{2}(?:\.\d+)?|\bstart\b)\s*(?:-|–|—|~|～|〜|to)\s*((?:\d{1,2}:)?\d{1,2}:\d{2}(?:\.\d+)?|\bend\b)\s*[:：]?\s*(.*)$/i;
 
+  // Global span finder: unlike TL_LINE_RE (anchored to line start, one span),
+  // this finds EVERY "start - end" pair anywhere in a line. Needed for real
+  // comments like "credits 0:42.5 - 0:43.4 and 0:44.2 - 0:45.1 as Gem nigen"
+  // where timecodes are mid-sentence and several spans share one artist.
+  // The end must be a timecode or the "end" keyword, so prose like
+  // "pg.118 - 119 credits" (no colon) is never mistaken for a span.
+  var TL_SPAN_RE = /\b((?:\d{1,2}:)?\d{1,2}:\d{2}(?:\.\d+)?|\bstart\b)\s*(?:-|–|—|~|～|〜|to)\s*((?:\d{1,2}:)?\d{1,2}:\d{2}(?:\.\d+)?|\bend\b)/gi;
+
   // Words/phrases that signal a name is uncertain or not an animator. Used to
   // clean the trailing description into a usable filename, never to guess a
   // name that isn't actually written.
@@ -4288,9 +4296,19 @@
     return s;
   }
 
-  // Parse all comment bodies into segments. Each line independently becomes
-  // one segment; only lines whose start time parses and whose end parses (or
-  // is "end") are kept. Segments are sorted by start time.
+  // Pull the animator name from an "as <name>" tail that often follows a
+  // group of mid-sentence spans ("... 0:44.2 - 0:45.1 as Gem nigen").
+  function tlAsName(line) {
+    var m = /\bas\s+([^\r\n]+)$/i.exec(String(line || '').trim());
+    return m ? tlExtractArtist(m[1]) : '';
+  }
+
+  // Parse all comment bodies into segments. Handles two real-world layouts:
+  //   (a) one span per line, anchored at line start: "0:00 - 0:02 Erika Shino"
+  //   (b) several spans mid-sentence sharing one artist:
+  //       "credits 0:42.5 - 0:43.4 and 0:44.2 - 0:45.1 as Gem nigen"
+  // Every "start - end" pair becomes its own segment; artist comes from the
+  // trailing text after that span, or from a shared "as <name>" tail.
   function tlParseComments(comments, videoDuration) {
     var out = [];
     if (!comments || !comments.length) return out;
@@ -4298,27 +4316,55 @@
       var body = (comments[c] && (comments[c].body || comments[c].comment)) || '';
       var lines = String(body).split(/\r?\n/);
       for (var l = 0; l < lines.length; l++) {
-        var m = TL_LINE_RE.exec(lines[l]);
-        if (!m) continue;
-        var startRaw = m[1].trim();
-        var start = /^start$/i.test(startRaw) ? 0 : tlParseTime(startRaw);
-        var endRaw = m[2].trim();
-        var isEndKeyword = /^end$/i.test(endRaw);
-        var end;
-        if (isEndKeyword) {
-          // Real duration when available; otherwise a large fallback so the
-          // segment is NOT dropped just because metadata hasn't loaded yet.
-          // ffmpeg's -to past EOF simply trims to the real end, so a big value
-          // is safe (the UI waits for metadata to replace it with the exact one).
-          end = (videoDuration && isFinite(videoDuration) && videoDuration > 0)
-                ? videoDuration
-                : start + 3600;
-        } else {
-          end = tlParseTime(endRaw);
+        var line = lines[l];
+
+        // Fast path (a): anchored single span — preserves original behavior
+        // and the more careful artist cleanup for the common case.
+        var m = TL_LINE_RE.exec(line);
+        if (m) {
+          var startRaw = m[1].trim();
+          var start = /^start$/i.test(startRaw) ? 0 : tlParseTime(startRaw);
+          var endRaw = m[2].trim();
+          var isEndKeyword = /^end$/i.test(endRaw);
+          var end;
+          if (isEndKeyword) {
+            // Real duration when available; otherwise a large fallback so the
+            // segment is NOT dropped just because metadata hasn't loaded yet.
+            // ffmpeg's -to past EOF trims to the real end, so a big value is safe.
+            end = (videoDuration && isFinite(videoDuration) && videoDuration > 0)
+                  ? videoDuration : start + 3600;
+          } else {
+            end = tlParseTime(endRaw);
+          }
+          if (start === null || end === null || !(end > start)) continue;
+          var artistA = tlExtractArtist(m[3] || '');
+          out.push({ start: start, end: end, artist: artistA, raw: line.trim(), endIsVideoEnd: isEndKeyword });
+          continue;
         }
-        if (start === null || end === null || !(end > start)) continue;
-        var artist = tlExtractArtist(m[3] || '');
-        out.push({ start: start, end: end, artist: artist, raw: lines[l].trim(), endIsVideoEnd: isEndKeyword });
+
+        // Path (b): mid-sentence spans. Find every time pair in the line.
+        TL_SPAN_RE.lastIndex = 0;
+        var spans = [], sp;
+        while ((sp = TL_SPAN_RE.exec(line)) !== null) {
+          spans.push({ sRaw: sp[1], eRaw: sp[2], index: sp.index, len: sp[0].length });
+        }
+        if (!spans.length) continue;
+        var shared = tlAsName(line);
+        for (var si = 0; si < spans.length; si++) {
+          var span = spans[si];
+          var s0 = /^start$/i.test(span.sRaw.trim()) ? 0 : tlParseTime(span.sRaw);
+          var isEnd0 = /^end$/i.test(span.eRaw.trim());
+          var e0 = isEnd0
+                   ? ((videoDuration && isFinite(videoDuration) && videoDuration > 0) ? videoDuration : s0 + 3600)
+                   : tlParseTime(span.eRaw);
+          if (s0 === null || e0 === null || !(e0 > s0)) continue;
+          // Text between this span's end and the next span's start (or EOL).
+          var tail = '';
+          if (si + 1 < spans.length) tail = line.slice(span.index + span.len, spans[si + 1].index);
+          else tail = line.slice(span.index + span.len);
+          var artistB = shared || tlExtractArtist(tail);
+          out.push({ start: s0, end: e0, artist: artistB, raw: line.trim(), endIsVideoEnd: isEnd0 });
+        }
       }
     }
     out.sort(function (a, b) { return a.start - b.start; });
