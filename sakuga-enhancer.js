@@ -4349,6 +4349,11 @@
           spans.push({ sRaw: sp[1], eRaw: sp[2], index: sp.index, len: sp[0].length });
         }
         if (!spans.length) continue;
+        // Skip "source citation" lines, e.g.
+        // "Key Animation Vol. 4 pg.118 - 119 credits 0:42.5 - 0:43.4 ... as Gem nigen"
+        // — these quote a book/page reference, not an animator timeline. They
+        // would otherwise create duplicate/fake segments over the real ones.
+        if (/\b(credits|pg\.|p\.?\d|vol\.|volume)\b/i.test(line) && /\bas\s+/i.test(line)) continue;
         var shared = tlAsName(line);
         for (var si = 0; si < spans.length; si++) {
           var span = spans[si];
@@ -4382,6 +4387,23 @@
     var m = Math.floor(sec / 60);
     var s = Math.floor(sec % 60);
     return m + ':' + ('0' + s).slice(-2);
+  }
+
+  // Fetch ALL comments across pages. sakugabooru's comment.json returns at
+  // most 25 per page (limit= is ignored) and defaults to page 1 — real
+  // animator timelines are often in OLD comments on page 2+. Loop pages until
+  // a short page signals the end, so the timeline parser sees everything.
+  function getAllComments(postId) {
+    var all = [], PAGE = 25, MAX_PAGES = 20;
+    function page(n) {
+      return getJSON('/comment.json?post_id=' + postId + '&page=' + n).then(function (data) {
+        var arr = Array.isArray(data) ? data : [];
+        for (var i = 0; i < arr.length; i++) all.push(arr[i]);
+        if (arr.length >= PAGE && n < MAX_PAGES) return page(n + 1);
+        return all;
+      });
+    }
+    return page(1);
   }
 
   // Batch-trim using ONE ffmpeg instance and ONE input write, reusing the
@@ -4456,7 +4478,7 @@
     }
 
     function loadAndParse(dur) {
-      getJSON('/comment.json?post_id=' + p.id).then(function (comments) {
+      getAllComments(p.id).then(function (comments) {
         var segs = tlParseComments(Array.isArray(comments) ? comments : null, dur);
         if (!segs.length) {
           alert('在这些评论里没找到画师时间轴（形如 start - 0:05 画师名，或 0:00 - 0:05 画师名）。');
