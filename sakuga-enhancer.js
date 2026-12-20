@@ -4081,6 +4081,252 @@
     return box;
   }
 
+  // ---------- Comment timeline → per-animator clips ----------
+  // Parses animator timecodes posted in sakugabooru comments (e.g.
+  // "0:00 - 0:02 Erika Shino", "0:07~0:16 Junwen Tan", "0:04 - end Vincent Chansard")
+  // into a list of {start, end, artist} segments, lets the user review/edit them,
+  // then trims each segment client-side and downloads it named by animator.
+  // All business logic (search/tags/export) is untouched — this only adds new UI.
+
+  // "0:00" / "0:00.0" / "1:02:03" → seconds. Returns null if not a timecode.
+  function tlParseTime(s) {
+    if (s === null || s === undefined) return null;
+    s = String(s).trim();
+    if (!s) return null;
+    var parts = s.split(':');
+    if (parts.length < 2 || parts.length > 3) return null;
+    for (var i = 0; i < parts.length; i++) {
+      if (!/^\d+(?:\.\d+)?$/.test(parts[i])) return null;
+    }
+    var total = 0;
+    for (var j = 0; j < parts.length; j++) total = total * 60 + parseFloat(parts[j]);
+    return isNaN(total) ? null : total;
+  }
+
+  // A comment line describing one animator's span. Anchored so we only match
+  // lines that START with a timecode, avoiding stray timestamps mid-sentence.
+  // Separators: - , –(en dash), ~ , ～(fullwidth), 〜 , to
+  var TL_LINE_RE = /^\s*((?:\d{1,2}:)?\d{1,2}:\d{2}(?:\.\d+)?)\s*(?:-|–|—|~|～|〜|to)\s*((?:\d{1,2}:)?\d{1,2}:\d{2}(?:\.\d+)?|\bend\b|END)\s*[:：]?\s*(.*)$/i;
+
+  // Words/phrases that signal a name is uncertain or not an animator. Used to
+  // clean the trailing description into a usable filename, never to guess a
+  // name that isn't actually written.
+  var TL_STOPWORDS = [
+    /\bmostly\b/gi, /\bapproximately\b/gi, /\bapprox\b/gi, /\bprobably\b/gi,
+    /\bperhaps\b/gi, /\bpossibly\b/gi, /\bpresumed\b/gi, /\bassumed\b/gi,
+    /\bcould be\b/gi, /\bmaybe\b/gi, /\bprobably\b/gi, /\brough bits\b/gi,
+    /\bdid some\b/gi, /\bsome\b/gi, /\bcorrection\b/gi, /\bcorrections\b/gi,
+    /\bdancing cuts\b/gi, /\bcuts by\b/gi, /\bby\b/gi, /\bAD\b/g,
+    /\bLO\b/g, /\bKA\b/g, /\b2nd\b/gi, /\bkey animation\b/gi,
+    /\b(genga|layout|storyboard|inbetween|cleanup|finishing)\b/gi
+  ];
+
+  // Turn the text after the timecodes into a short, filename-safe artist label.
+  // Strategy: take the part before any parenthetical, strip parentheticals and
+  // common qualifiers, keep the first proper-name-looking chunk. If nothing
+  // usable remains, fall back to the full trimmed text (last resort).
+  function tlExtractArtist(raw) {
+    if (!raw) return '';
+    var s = String(raw).replace(/\s+/g, ' ').trim();
+    // Drop bracketed notes: "Itagaki (Ichikawa 2nd KA, Itagaki AD)" -> "Itagaki"
+    s = s.replace(/\([^)]*\)/g, ' ').replace(/\[[^\]]*\]/g, ' ');
+    // Drop comma-separated qualifiers after the first name chunk when the
+    // chunk already looks like a name; keep the first part.
+    var first = s.split(/[,;]/)[0].trim();
+    if (first) s = first;
+    // Remove qualifier words.
+    for (var i = 0; i < TL_STOPWORDS.length; i++) s = s.replace(TL_STOPWORDS[i], ' ');
+    s = s.replace(/\s+/g, ' ').replace(/^[\s,;:\-–—~]+|[\s,;:\-–—~]+$/g, '').trim();
+    if (!s) return '';
+    // "Artist Unknown" / "Unknown" are legitimate labels, keep them.
+    return s;
+  }
+
+  // Parse all comment bodies into segments. Each line independently becomes
+  // one segment; only lines whose start time parses and whose end parses (or
+  // is "end") are kept. Segments are sorted by start time.
+  function tlParseComments(comments, videoDuration) {
+    var out = [];
+    if (!comments || !comments.length) return out;
+    for (var c = 0; c < comments.length; c++) {
+      var body = (comments[c] && (comments[c].body || comments[c].comment)) || '';
+      var lines = String(body).split(/\r?\n/);
+      for (var l = 0; l < lines.length; l++) {
+        var m = TL_LINE_RE.exec(lines[l]);
+        if (!m) continue;
+        var start = tlParseTime(m[1]);
+        var endRaw = m[2].trim();
+        var end;
+        if (/^end$/i.test(endRaw)) {
+          end = videoDuration || null; // caller fills real duration later if null
+        } else {
+          end = tlParseTime(endRaw);
+        }
+        if (start === null || end === null || !(end > start)) continue;
+        var artist = tlExtractArtist(m[3] || '');
+        out.push({ start: start, end: end, artist: artist, raw: lines[l].trim(), endIsVideoEnd: /^end$/i.test(endRaw) });
+      }
+    }
+    out.sort(function (a, b) { return a.start - b.start; });
+    return out;
+  }
+
+  // Filename-safe version of a label, preserving readable English/unicode.
+  function tlSafeName(s) {
+    return String(s || '').replace(/[\\/:*?"<>|]/g, '_').replace(/\s+/g, ' ').trim();
+  }
+
+  // Format seconds back to M:SS for filenames.
+  function tlFmt(sec) {
+    if (!isFinite(sec)) return '0:00';
+    var m = Math.floor(sec / 60);
+    var s = Math.floor(sec % 60);
+    return m + ':' + ('0' + s).slice(-2);
+  }
+
+  // Batch-trim using ONE ffmpeg instance and ONE input write, reusing the
+  // project's consent/loader/exec helpers. `statusEl` is a live DOM element
+  // (getFfmpegConsent/ensureFfmpegLoaded/execTracked all write progress into
+  // it); `onSegment(i, total)` is an optional hook to update the preview table
+  // between cuts. Resolves to an array of { data, ext, seg } in order.
+  function tlBatchTrim(sourceBuffer, sourceExt, segments, accurate, statusEl, onSegment) {
+    return getFfmpegConsent(statusEl)
+      .then(function () { return ensureFfmpegLoaded(statusEl); })
+      .then(function (ffmpeg) {
+        var inputName = 'tl_input.' + (sourceExt || 'webm');
+        return ffmpeg.writeFile(inputName, new Uint8Array(sourceBuffer)).then(function () {
+          var chain = Promise.resolve();
+          var results = [];
+          for (var i = 0; i < segments.length; i++) {
+            (function (seg, idx) {
+              chain = chain.then(function () {
+                if (onSegment) onSegment(idx, segments.length);
+                var outExt = accurate ? 'mp4' : (sourceExt || 'webm');
+                var outName = 'tl_out_' + idx + '.' + outExt;
+                var args = accurate
+                  ? ['-i', inputName, '-ss', String(seg.start), '-to', String(seg.end),
+                     '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-c:a', 'aac', outName]
+                  : ['-ss', String(seg.start), '-to', String(seg.end), '-i', inputName, '-c', 'copy', outName];
+                return execTracked(ffmpeg, args, statusEl, seg.end - seg.start)
+                  .then(function () { return ffmpeg.readFile(outName); })
+                  .then(function (data) {
+                    results[idx] = { data: data, ext: outExt, seg: seg };
+                    return ffmpeg.deleteFile(outName).catch(function () {});
+                  });
+              });
+            })(segments[i], i);
+          }
+          return chain.then(function () {
+            return ffmpeg.deleteFile(inputName).catch(function () {});
+          }).then(function () { return results; });
+        });
+      });
+  }
+
+  // Open the review/edit modal for a video post. Fetches comments, parses
+  // timecodes, shows an editable table, then batch-trims + downloads on confirm.
+  function openTimelineSplit(p, vid) {
+    var duration = (vid && isFinite(vid.duration) && vid.duration > 0) ? vid.duration : null;
+    setBusyStatusForTimeline('loading comments…');
+
+    function statusHost() { return null; }
+
+    getJSON('/comment.json?post_id=' + p.id).then(function (comments) {
+      var segs = tlParseComments(Array.isArray(comments) ? comments : null, duration);
+      if (!segs.length) {
+        alert('在这些评论里没找到画师时间轴（形如 0:00 - 0:05 画师名）。');
+        return;
+      }
+      showPreview(segs);
+    }).catch(function (err) {
+      alert('读取评论失败：' + err.message);
+    });
+
+    // placeholder used only before the modal exists
+    function setBusyStatusForTimeline(msg) { /* no-op; status shown inside modal */ }
+
+    function showPreview(initialSegs) {
+      var segs = initialSegs.slice();
+      var box = document.createElement('div');
+      box.className = 'sk-login-box';
+      box.style.maxWidth = '640px';
+      var close = mountModal(box).close;
+
+      function render() {
+        var rows = '';
+        for (var i = 0; i < segs.length; i++) {
+          var s = segs[i];
+          rows += '<div class="tl-row" data-i="' + i + '" style="display:flex;gap:6px;align-items:center;margin:6px 0">' +
+            '<span style="width:78px;font-family:monospace;color:' + C.amber + '">' + tlFmt(s.start) + '–' + tlFmt(s.end) + '</span>' +
+            '<input class="tl-artist sk-input" value="' + esc(s.artist) + '" placeholder="画师名" style="flex:1;min-width:0">' +
+            '<span class="tl-del" data-i="' + i + '" title="移除这一段" style="cursor:pointer;color:' + C.dim + '">✕</span>' +
+          '</div>';
+        }
+        box.innerHTML =
+          '<div class="sk-login-title">画师时间轴切片（' + segs.length + ' 段）</div>' +
+          '<div style="font-size:11px;color:' + C.dim + ';margin-bottom:8px;line-height:1.5">' +
+            '评论里识别到以下时间段。画师名可修改，✕ 可移除。确认后逐段裁剪下载，文件名为「时间段_画师名」。</div>' +
+          '<div id="tl-rows">' + rows + '</div>' +
+          '<div class="sk-action-status" id="tl-status" style="margin-top:8px"></div>' +
+          '<div style="display:flex;gap:8px;margin-top:10px;align-items:center">' +
+            '<button class="sk-btn" id="tl-go" style="flex:1">确认切片并下载</button>' +
+            '<span class="sk-login-cancel" id="tl-cancel">取消</span>' +
+          '</div>';
+
+        var rowsHost = box.querySelector('#tl-rows');
+        rowsHost.onclick = function (e) {
+          var del = e.target.closest && e.target.closest('.tl-del');
+          if (del) {
+            var idx = parseInt(del.getAttribute('data-i'), 10);
+            segs.splice(idx, 1);
+            render();
+          }
+        };
+        var inputs = rowsHost.querySelectorAll('.tl-artist');
+        for (var k = 0; k < inputs.length; k++) {
+          inputs[k].oninput = function (e) {
+            var row = e.target.closest('.tl-row');
+            segs[parseInt(row.getAttribute('data-i'), 10)].artist = e.target.value;
+          };
+        }
+        box.querySelector('#tl-cancel').onclick = close;
+        box.querySelector('#tl-go').onclick = function () {
+          var valid = [];
+          for (var v = 0; v < segs.length; v++) {
+            if (segs[v] && segs[v].end > segs[v].start) valid.push(segs[v]);
+          }
+          if (!valid.length) { alert('没有可切片的段落。'); return; }
+          runBatch(valid);
+        };
+      }
+
+      function runBatch(valid) {
+        var statusEl = box.querySelector('#tl-status');
+        var goBtn = box.querySelector('#tl-go');
+        goBtn.disabled = true;
+        fetch(p.file_url).then(function (r) { return r.arrayBuffer(); }).then(function (buf) {
+          return tlBatchTrim(buf, p.file_ext, valid, false, statusEl, function (i, total) {
+            setBusyStatus(statusEl, '切片 ' + (i + 1) + ' / ' + total + '…', 0);
+          });
+        }).then(function (results) {
+          var base = 'sakuga_' + p.id;
+          for (var i = 0; i < results.length; i++) {
+            var res = results[i];
+            var artist = tlSafeName(res.seg.artist) || ('animator' + (i + 1));
+            var fname = tlFmt(res.seg.start).replace(':', '-') + '_' + artist + '.' + res.ext;
+            triggerBlobDownload(new Blob([res.data.buffer], { type: 'video/' + res.ext }), fname);
+          }
+          statusEl.textContent = '完成：已下载 ' + results.length + ' 段。浏览器若拦截多个下载，请允许本站多文件下载。';
+          goBtn.disabled = false;
+        }).catch(function (err) {
+          if (err.message !== 'cancelled') statusEl.textContent = '切片失败：' + err.message;
+          goBtn.disabled = false;
+        });
+      }
+
+      render();
+    }
+  }
   function formatCommentDate(raw) {
     if (raw === null || raw === undefined || raw === '') return '';
     var d;
@@ -4320,7 +4566,9 @@
   function addCommentsSection(box, p) {
     var row = document.createElement('div');
     row.className = 'sk-comments-row';
-    row.innerHTML = '<button class="sk-frame-btn" id="sk-comments-toggle">Comments</button>';
+    row.innerHTML = '<button class="sk-frame-btn" id="sk-comments-toggle">Comments</button>' +
+      (vid ? '<button class="sk-frame-btn" id="sk-timeline-split" title="从评论里的画师时间轴切片并下载">' +
+        '✂ 按画师时间轴切片</button>' : '');
     var host = box._commentsHost || box; // the left-hand comments panel; falls back to the viewer itself
     host.appendChild(row);
 
@@ -4342,6 +4590,10 @@
       }).catch(function (err) {
         listDiv.innerHTML = '<div class="sk-empty" style="padding:10px 0">couldn\'t load comments — ' + esc(err.message) + '</div>';
       });
+    }
+
+    if (vid) {
+      row.querySelector('#sk-timeline-split').onclick = function () { openTimelineSplit(p, vid); };
     }
 
     var loaded = false;
