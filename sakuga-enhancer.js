@@ -4660,6 +4660,8 @@
   }
 
   function addCommentsSection(box, p) {
+    // Resolve video element FIRST: the timeline-split button below depends on it.
+    var vid = box.querySelector('video'); // null for image posts — renderComments handles that gracefully
     var row = document.createElement('div');
     row.className = 'sk-comments-row';
     row.innerHTML = '<button class="sk-frame-btn" id="sk-comments-toggle">Comments</button>' +
@@ -4678,7 +4680,6 @@
     var listDiv = document.createElement('div');
     panel.appendChild(listDiv);
 
-    var vid = box.querySelector('video'); // null for image posts — renderComments handles that gracefully
     function loadComments() {
       listDiv.innerHTML = '<div class="sk-loading" style="padding:10px 0">loading comments…</div>';
       getJSON('/comment.json?post_id=' + p.id).then(function (comments) {
@@ -4688,8 +4689,9 @@
       });
     }
 
-    if (vid) {
-      row.querySelector('#sk-timeline-split').onclick = function () { openTimelineSplit(p, vid); };
+    var splitBtn = row.querySelector('#sk-timeline-split');
+    if (vid && splitBtn) {
+      splitBtn.onclick = function () { openTimelineSplit(p, vid); };
     }
 
     var loaded = false;
