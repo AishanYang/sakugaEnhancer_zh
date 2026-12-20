@@ -1,8 +1,8 @@
 /* 中文界面层：运行时翻译本工具注入的 DOM 文本与提示，不改动业务逻辑。 */
 (function () {
-  // v3 = 内置词典 + 共享缓存 + 在线接口三层联动标签翻译。版本升级时允许
-  // 在已打开的页面上重新完整初始化，避免旧标记挡住新逻辑。
-  var VERSION = 3;
+  // v4 = 三层联动标签翻译 + 暴露 __skZhLookupTags 供切片命名查询译名。
+  // 版本升级时允许在已打开的页面上重新完整初始化，避免旧标记挡住新逻辑。
+  var VERSION = 4;
   if (!window.__skZhNativeAlert) window.__skZhNativeAlert = window.alert;
   if (!window.__skZhNativeConfirm) window.__skZhNativeConfirm = window.confirm;
   if (window.__skZhI18nInstalled && (window.__skZhI18nVersion || 1) >= VERSION) {
@@ -810,6 +810,54 @@
     for (var i = 0; i < pendingNodes.length; i++) pendingNodes[i].removeAttribute("data-sk-zh-tag");
     if (window.__skZhSweep) window.__skZhSweep();
   }
+
+  // 供主程序（切片命名）查询一批标签的中文译名。同步命中内置词典/缓存的直接返回，
+  // 未命中的自己发一次批量请求补全，全部完成后回调 name -> 译名 的对象。永不抛错。
+  window.__skZhLookupTags = function (tags, cb) {
+    var result = {}, need = [], i, k;
+    if (!tags || !tags.length) { cb(result); return; }
+    for (i = 0; i < tags.length; i++) {
+      k = tagNorm(tags[i]);
+      if (!k) continue;
+      var v = tagZh(tags[i]);
+      if (v) result[k] = v;
+      else if (!noTranslation[k] && need.indexOf(k) < 0) need.push(k);
+    }
+    if (!need.length) { cb(result); return; }
+
+    var q = "", j;
+    for (j = 0; j < need.length; j++) {
+      if (j) q += ",";
+      q += encodeURIComponent(need[j]);
+    }
+    var finished = false;
+    var finish = function () {
+      if (finished) return;
+      finished = true;
+      for (var n = 0; n < need.length; n++) {
+        if (tagCache[need[n]]) result[need[n]] = tagCache[need[n]];
+      }
+      cb(result);
+    };
+    try {
+      if (typeof fetch !== "function") { finish(); return; }
+      fetch("https://sakugabot.pw/api/tags/?name=" + q, { mode: "cors", credentials: "omit" })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (data) {
+          if (data && data.results) {
+            for (var m = 0; m < data.results.length; m++) {
+              var it = data.results[m];
+              if (!it || !it.name || !it.main_name) continue;
+              var nk = tagNorm(it.name);
+              tagCache[nk] = it.main_name;
+              try { if (window.localStorage) window.localStorage["Sakugabot_" + nk] = it.main_name; } catch (e) {}
+            }
+          }
+          finish();
+        }, finish);
+    } catch (e) { finish(); }
+    setTimeout(finish, 4000); // 接口迟迟不回也要让命名流程继续
+  };
 
   var SCOPE = "#sk-enh-root, #sk-info-popup, .sk-media-backdrop";
   var SKIP_TEXT = ".sk-comment-body, .sk-comment-quote, [data-tag], .sk-fname, .sk-freq-name, .sk-tagrow .name, .sk-chip, .sk-facet-item .fname";
@@ -4333,7 +4381,14 @@
         alert('在这些评论里没找到画师时间轴（形如 0:00 - 0:05 画师名）。');
         return;
       }
-      showPreview(segs);
+      // 先构建命名上下文（作品/季/集数 + 画师译名），再展示预览。
+      // 译名查询失败也不阻塞——自动降级为罗马字命名。
+      tlBuildNameCtx(p, function (ctx) {
+        for (var i = 0; i < segs.length; i++) {
+          segs[i].artistName = tlArtistName(segs[i].artist, p, ctx.zhMap);
+        }
+        showPreview(segs, ctx);
+      });
     }).catch(function (err) {
       alert('读取评论失败：' + err.message);
     });
@@ -4341,27 +4396,32 @@
     // placeholder used only before the modal exists
     function setBusyStatusForTimeline(msg) { /* no-op; status shown inside modal */ }
 
-    function showPreview(initialSegs) {
+    function showPreview(initialSegs, nameCtx) {
       var segs = initialSegs.slice();
+      var ctx = nameCtx || {};
       var box = document.createElement('div');
       box.className = 'sk-login-box';
-      box.style.maxWidth = '640px';
+      box.style.maxWidth = '720px';
       var close = mountModal(box).close;
 
       function render() {
         var rows = '';
         for (var i = 0; i < segs.length; i++) {
           var s = segs[i];
-          rows += '<div class="tl-row" data-i="' + i + '" style="display:flex;gap:6px;align-items:center;margin:6px 0">' +
+          var fname = tlBuildFileName(p, s, ctx);
+          rows += '<div class="tl-row" data-i="' + i + '" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:6px 0">' +
             '<span style="width:78px;font-family:monospace;color:' + C.amber + '">' + tlFmt(s.start) + '–' + tlFmt(s.end) + '</span>' +
-            '<input class="tl-artist sk-input" value="' + esc(s.artist) + '" placeholder="画师名" style="flex:1;min-width:0">' +
+            '<input class="tl-artist sk-input" value="' + esc(s.artistName || s.artist) + '" placeholder="画师名" style="flex:1;min-width:140px">' +
             '<span class="tl-del" data-i="' + i + '" title="移除这一段" style="cursor:pointer;color:' + C.dim + '">✕</span>' +
+            '<div class="tl-fname" style="flex-basis:100%;font-size:11px;color:' + C.dim + ';padding-left:84px;word-break:break-all">' +
+              '文件名：' + esc(fname) + '</div>' +
           '</div>';
         }
         box.innerHTML =
           '<div class="sk-login-title">画师时间轴切片（' + segs.length + ' 段）</div>' +
           '<div style="font-size:11px;color:' + C.dim + ';margin-bottom:8px;line-height:1.5">' +
-            '评论里识别到以下时间段。画师名可修改，✕ 可移除。确认后逐段裁剪下载，文件名为「时间段_画师名」。</div>' +
+            '评论里识别到以下时间段。画师名已按作品标签补全并优先译为中文，可直接修改，✕ 可移除。' +
+            '文件名为「作品(罗马字)_季_集数_画师名」，见每段下方。</div>' +
           '<div id="tl-rows">' + rows + '</div>' +
           '<div class="sk-action-status" id="tl-status" style="margin-top:8px"></div>' +
           '<div style="display:flex;gap:8px;margin-top:10px;align-items:center">' +
@@ -4382,7 +4442,10 @@
         for (var k = 0; k < inputs.length; k++) {
           inputs[k].oninput = function (e) {
             var row = e.target.closest('.tl-row');
-            segs[parseInt(row.getAttribute('data-i'), 10)].artist = e.target.value;
+            var idx = parseInt(row.getAttribute('data-i'), 10);
+            segs[idx].artistName = e.target.value; // 用户改动即作为最终画师名
+            var fn = row.querySelector('.tl-fname');
+            if (fn) fn.textContent = '文件名：' + tlBuildFileName(p, segs[idx], ctx);
           };
         }
         box.querySelector('#tl-cancel').onclick = close;
@@ -4405,11 +4468,16 @@
             setBusyStatus(statusEl, '切片 ' + (i + 1) + ' / ' + total + '…', 0);
           });
         }).then(function (results) {
-          var base = 'sakuga_' + p.id;
+          var used = {};
           for (var i = 0; i < results.length; i++) {
             var res = results[i];
-            var artist = tlSafeName(res.seg.artist) || ('animator' + (i + 1));
-            var fname = tlFmt(res.seg.start).replace(':', '-') + '_' + artist + '.' + res.ext;
+            var base = tlBuildFileName(p, res.seg, ctx);
+            base = tlSafeName(base) || ('sakuga_' + p.id + '_' + (i + 1));
+            // 同名段落加序号，避免浏览器覆盖/改名
+            var fnameBase = base, dup = 2;
+            while (used[fnameBase]) { fnameBase = base + '_' + dup; dup++; }
+            used[fnameBase] = 1;
+            var fname = fnameBase + '.' + res.ext;
             triggerBlobDownload(new Blob([res.data.buffer], { type: 'video/' + res.ext }), fname);
           }
           statusEl.textContent = '完成：已下载 ' + results.length + ' 段。浏览器若拦截多个下载，请允许本站多文件下载。';
@@ -4422,6 +4490,136 @@
 
       render();
     }
+  }
+  // ---------- Smart clip naming ----------
+  // Builds a descriptive filename from the post's metadata + the animator
+  // label found in a comment: <作品中文>(罗马字)_sN_EP##_画师译名.ext
+  //  - episode  : from post.source (#19 / NCOP1 / #13 (BD) ...)
+  //  - work     : type=3 tag in p.tags, translated via __skZhLookupTags
+  //  - season   : _season_N variant of the work tag -> sN
+  //  - animator : comment shorthand (BAHI) matched to the full artist tag in
+  //               p.tags (bahi_jd), then translated to Chinese if available.
+  // All helpers are pure except the lookup call made by the caller.
+
+  // "#19" -> "EP19", "#02" -> "EP02"(保留原位数)、"NCOP1" -> "NCOP1"、
+  // "Episode 41" -> "EP41"；取不到返回 ""。
+  function tlEpisodeFromSource(src) {
+    if (!src) return '';
+    var s = String(src).trim();
+    var m;
+    // 数字集数：#19 / #02 / EP41 / Episode 41 / 纯数字。保留原始位数。
+    if ((m = /^#(\d+)/.exec(s))) return 'EP' + m[1];
+    if ((m = /\bEP(?:ISODE)?\s*(\d+)\b/i.exec(s))) return 'EP' + m[1];
+    if (/^\d+$/.test(s)) return 'EP' + s;
+    // 固定词：NCOP1 / NCOP2 / NCED1 / OP / ED / PV / SP / OVA / Movie
+    if ((m = /^(NC)?(OP|ED|PV|SP|OVA|MOVIE)\s*(\d+)?/i.exec(s))) {
+      return (m[1] ? m[1].toUpperCase() : '') + m[2].toUpperCase() + (m[3] || '');
+    }
+    return '';
+  }
+
+  // 从作品标签里提取季号：jujutsu_kaisen_season_2 -> "s2"；没有则 ""。
+  function tlSeasonFromTags(tags, workTag) {
+    if (!workTag) return '';
+    for (var i = 0; i < tags.length; i++) {
+      var m = /^(.+)_season_(\d+)$/.exec(tags[i]);
+      if (m && m[1] === workTag) return 's' + m[2];
+    }
+    return '';
+  }
+
+  // 从 p.tags 里挑出作品标签（type=3）。优先基础名（不带 _series/_season 等后缀），
+  // 其次任意 type=3 标签。返回小写下划线形式或 null。
+  function tlPickWorkTag(p) {
+    var tags = (p.tags || '').split(/\s+/);
+    var cands = [], i;
+    for (i = 0; i < tags.length; i++) {
+      if (tags[i] && tagTypeMap && tagTypeMap[tags[i]] === 3) cands.push(tags[i]);
+    }
+    if (!cands.length) return null;
+    for (i = 0; i < cands.length; i++) {
+      if (!/_series$|_season_|_movie$|_tv$|\(/.test(cands[i])) return cands[i];
+    }
+    return cands[0];
+  }
+
+  // 罗马字展示：jujutsu_kaisen -> "JUJUTSU_KAISEN"（保留下划线，全大写）。
+  function tlRoman(s) { return String(s || '').toUpperCase(); }
+
+  // 把评论里的画师简称（如 "BAHI"）与 p.tags 的画师标签（type=1，如 "bahi_jd"）
+  // 做模糊匹配，返回最匹配的原标签；找不到返回 null。
+  // 规则：规范化后相等 > 标签以简称开头 > 简称以标签开头 > 互相包含。
+  function tlMatchArtistTag(short, p) {
+    var q = String(short || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    if (!q) return null;
+    var tags = (p.tags || '').split(/\s+/);
+    var artists = [], i;
+    for (i = 0; i < tags.length; i++) {
+      if (tags[i] && tagTypeMap && tagTypeMap[tags[i]] === 1) artists.push(tags[i]);
+    }
+    var best = null, bestScore = -1;
+    for (i = 0; i < artists.length; i++) {
+      var norm = artists[i].toLowerCase().replace(/[^a-z0-9]/g, '');
+      var score = -1;
+      if (norm === q) score = 100;
+      else if (norm.indexOf(q) === 0) score = 90 - (norm.length - q.length);
+      else if (q.indexOf(norm) === 0) score = 80 - (q.length - norm.length);
+      else if (norm.indexOf(q) > 0) score = 50;
+      else if (q.indexOf(norm) > 0) score = 40;
+      if (score > bestScore) { bestScore = score; best = artists[i]; }
+    }
+    return bestScore >= 40 ? best : null;
+  }
+
+  // 画师最终显示名：优先用匹配到的画师标签的中文译名（zhMap），
+  // 其次是补全后的罗马字全称（bahi_jd -> "BAHI JD"），最后才用评论原文。
+  function tlArtistName(rawArtist, p, zhMap) {
+    var tag = tlMatchArtistTag(rawArtist, p);
+    if (tag && zhMap && zhMap[tag]) return String(zhMap[tag]).trim(); // 中文译名（可能含罗马字，如 "BAHI JD"）
+    if (tag) return tag.replace(/_/g, ' ').toUpperCase(); // 补全的全称罗马字
+    return String(rawArtist || '').trim() || 'animator';
+  }
+
+  // 组装完整文件名（不含扩展名）。ctx 由调用方预先算好，避免重复查询。
+  // 格式：中文作品名(罗马字)_sN_EP##_画师名
+  function tlBuildFileName(p, seg, ctx) {
+    var parts = [];
+    if (ctx.workDisplay) parts.push(ctx.workDisplay);
+    if (ctx.season) parts.push(ctx.season);
+    if (ctx.episode) parts.push(ctx.episode);
+    parts.push(seg.artistName || 'animator');
+    return parts.join('_');
+  }
+
+  // 计算整个帖子的命名上下文（作品/季/集数 + 所有需要的译名）。
+  // 通过 __skZhLookupTags 异步拿译名后回调 ctx。永不抛错。
+  function tlBuildNameCtx(p, cb) {
+    var tags = (p.tags || '').split(/\s+/);
+    var workTag = tlPickWorkTag(p);
+    var season = tlSeasonFromTags(tags, workTag);
+    var episode = tlEpisodeFromSource(p.source);
+    var need = [];
+    if (workTag) need.push(workTag);
+    // 把所有画师标签也加入查询（含评论里会用到的），一次性拿全。
+    for (var i = 0; i < tags.length; i++) {
+      if (tags[i] && tagTypeMap && tagTypeMap[tags[i]] === 1 && need.indexOf(tags[i]) < 0) need.push(tags[i]);
+    }
+    function build(zhMap) {
+      zhMap = zhMap || {};
+      var workDisplay = '';
+      if (workTag) {
+        var zhWork = String(zhMap[workTag] || '').trim();
+        // 中文 + 罗马字：咒术回战(JUJUTSU_KAISEN)；没有译名则只有罗马字
+        workDisplay = zhWork && zhWork !== workTag
+          ? zhWork + '(' + tlRoman(workTag) + ')'
+          : tlRoman(workTag);
+      }
+      cb({ workTag: workTag, season: season, episode: episode, workDisplay: workDisplay, zhMap: zhMap });
+    }
+    try {
+      if (window.__skZhLookupTags) window.__skZhLookupTags(need, build);
+      else build({}); // 翻译层未加载时降级为罗马字
+    } catch (e) { build({}); }
   }
   function formatCommentDate(raw) {
     if (raw === null || raw === undefined || raw === '') return '';
