@@ -4303,15 +4303,22 @@
         var startRaw = m[1].trim();
         var start = /^start$/i.test(startRaw) ? 0 : tlParseTime(startRaw);
         var endRaw = m[2].trim();
+        var isEndKeyword = /^end$/i.test(endRaw);
         var end;
-        if (/^end$/i.test(endRaw)) {
-          end = videoDuration || null; // caller fills real duration later if null
+        if (isEndKeyword) {
+          // Real duration when available; otherwise a large fallback so the
+          // segment is NOT dropped just because metadata hasn't loaded yet.
+          // ffmpeg's -to past EOF simply trims to the real end, so a big value
+          // is safe (the UI waits for metadata to replace it with the exact one).
+          end = (videoDuration && isFinite(videoDuration) && videoDuration > 0)
+                ? videoDuration
+                : start + 3600;
         } else {
           end = tlParseTime(endRaw);
         }
         if (start === null || end === null || !(end > start)) continue;
         var artist = tlExtractArtist(m[3] || '');
-        out.push({ start: start, end: end, artist: artist, raw: lines[l].trim(), endIsVideoEnd: /^end$/i.test(endRaw) });
+        out.push({ start: start, end: end, artist: artist, raw: lines[l].trim(), endIsVideoEnd: isEndKeyword });
       }
     }
     out.sort(function (a, b) { return a.start - b.start; });
@@ -4373,28 +4380,60 @@
   // Open the review/edit modal for a video post. Fetches comments, parses
   // timecodes, shows an editable table, then batch-trims + downloads on confirm.
   function openTimelineSplit(p, vid) {
-    var duration = (vid && isFinite(vid.duration) && vid.duration > 0) ? vid.duration : null;
     setBusyStatusForTimeline('loading comments…');
 
     function statusHost() { return null; }
 
-    getJSON('/comment.json?post_id=' + p.id).then(function (comments) {
-      var segs = tlParseComments(Array.isArray(comments) ? comments : null, duration);
-      if (!segs.length) {
-        alert('在这些评论里没找到画师时间轴（形如 0:00 - 0:05 画师名）。');
-        return;
-      }
-      // 先构建命名上下文（作品/季/集数 + 画师译名），再展示预览。
-      // 译名查询失败也不阻塞——自动降级为罗马字命名。
-      tlBuildNameCtx(p, function (ctx) {
-        for (var i = 0; i < segs.length; i++) {
-          segs[i].artistName = tlArtistName(segs[i].artist, p, ctx.zhMap);
+    // "end" segments need the real video duration. If the user clicks the
+    // split button before metadata has loaded (vid.duration is NaN), wait for
+    // loadedmetadata — otherwise the end segment would be dropped or shown
+    // with a fallback end. A timeout keeps the flow from ever stalling.
+    function currentDuration() {
+      return (vid && isFinite(vid.duration) && vid.duration > 0) ? vid.duration : null;
+    }
+    var duration = currentDuration();
+    if (duration) {
+      loadAndParse(duration);
+    } else if (vid && vid.addEventListener) {
+      var waited = false;
+      var onMeta = function () {
+        if (waited) return;
+        waited = true;
+        try { vid.removeEventListener('loadedmetadata', onMeta); } catch (e) {}
+        loadAndParse(currentDuration());
+      };
+      vid.addEventListener('loadedmetadata', onMeta);
+      // Deadline: proceed with a null duration (parser uses a safe fallback).
+      setTimeout(onMeta, 2500);
+    } else {
+      loadAndParse(null);
+    }
+
+    function loadAndParse(dur) {
+      getJSON('/comment.json?post_id=' + p.id).then(function (comments) {
+        var segs = tlParseComments(Array.isArray(comments) ? comments : null, dur);
+        if (!segs.length) {
+          alert('在这些评论里没找到画师时间轴（形如 start - 0:05 画师名，或 0:00 - 0:05 画师名）。');
+          return;
         }
-        showPreview(segs, ctx);
+        // 把兜底 end（start+3600）收敛到真实时长，避免显示/裁剪出超长片段。
+        if (dur && dur > 0) {
+          for (var q = 0; q < segs.length; q++) {
+            if (segs[q].endIsVideoEnd && segs[q].end > dur) segs[q].end = dur;
+          }
+        }
+        // 先构建命名上下文（作品/季/集数 + 画师译名），再展示预览。
+        // 译名查询失败也不阻塞——自动降级为罗马字命名。
+        tlBuildNameCtx(p, function (ctx) {
+          for (var i = 0; i < segs.length; i++) {
+            segs[i].artistName = tlArtistName(segs[i].artist, p, ctx.zhMap);
+          }
+          showPreview(segs, ctx);
+        });
+      }).catch(function (err) {
+        alert('读取评论失败：' + err.message);
       });
-    }).catch(function (err) {
-      alert('读取评论失败：' + err.message);
-    });
+    }
 
     // placeholder used only before the modal exists
     function setBusyStatusForTimeline(msg) { /* no-op; status shown inside modal */ }
