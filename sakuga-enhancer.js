@@ -4248,9 +4248,11 @@
   }
 
   // A comment line describing one animator's span. Anchored so we only match
-  // lines that START with a timecode, avoiding stray timestamps mid-sentence.
+  // lines that START with a timecode (or the literal "start"), avoiding stray
+  // timestamps mid-sentence. Both ends accept keywords: "start" = 0:00,
+  // "end" = video end (mirrors real comments like "start - 0:05.9 hamaguchi").
   // Separators: - , –(en dash), ~ , ～(fullwidth), 〜 , to
-  var TL_LINE_RE = /^\s*((?:\d{1,2}:)?\d{1,2}:\d{2}(?:\.\d+)?)\s*(?:-|–|—|~|～|〜|to)\s*((?:\d{1,2}:)?\d{1,2}:\d{2}(?:\.\d+)?|\bend\b|END)\s*[:：]?\s*(.*)$/i;
+  var TL_LINE_RE = /^\s*((?:\d{1,2}:)?\d{1,2}:\d{2}(?:\.\d+)?|\bstart\b)\s*(?:-|–|—|~|～|〜|to)\s*((?:\d{1,2}:)?\d{1,2}:\d{2}(?:\.\d+)?|\bend\b)\s*[:：]?\s*(.*)$/i;
 
   // Words/phrases that signal a name is uncertain or not an animator. Used to
   // clean the trailing description into a usable filename, never to guess a
@@ -4298,7 +4300,8 @@
       for (var l = 0; l < lines.length; l++) {
         var m = TL_LINE_RE.exec(lines[l]);
         if (!m) continue;
-        var start = tlParseTime(m[1]);
+        var startRaw = m[1].trim();
+        var start = /^start$/i.test(startRaw) ? 0 : tlParseTime(startRaw);
         var endRaw = m[2].trim();
         var end;
         if (/^end$/i.test(endRaw)) {
