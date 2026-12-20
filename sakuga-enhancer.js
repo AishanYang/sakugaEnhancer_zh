@@ -1,8 +1,8 @@
 /* 中文界面层：运行时翻译本工具注入的 DOM 文本与提示，不改动业务逻辑。 */
 (function () {
-  // v2 = 内置标签中文词典。版本升级时允许在已打开的页面上重新完整初始化，
-  // 避免“上传了新脚本但旧标记挡住新逻辑”导致词典不生效。
-  var VERSION = 2;
+  // v3 = 内置词典 + 共享缓存 + 在线接口三层联动标签翻译。版本升级时允许
+  // 在已打开的页面上重新完整初始化，避免旧标记挡住新逻辑。
+  var VERSION = 3;
   if (!window.__skZhNativeAlert) window.__skZhNativeAlert = window.alert;
   if (!window.__skZhNativeConfirm) window.__skZhNativeConfirm = window.confirm;
   if (window.__skZhI18nInstalled && (window.__skZhI18nVersion || 1) >= VERSION) {
@@ -714,10 +714,20 @@
     "artist_unknown": "未署名画师"
   };
 
+  // —— 联动在线译名库 ——
+  // 与 GreasyFork「Sakugabooru Tag Translation」共享 localStorage 缓存
+  // （键 `Sakugabot_<标签名>`，值即中文译名）。内置词典没命中的标签会
+  // 批量走 sakugabot.pw 接口补全，并写回同一缓存键，两个脚本双向兼容。
+  // 全部用普通对象 + for 循环，规避 sakugabooru 的 Prototype.js 覆盖数组方法。
+  var tagCache = {};        // 本次会话拿到的译名（内存）
+  var noTranslation = {};   // 已确认无译名 / 查询失败的标签，避免反复请求
+  var onlineQueue = {};     // 待批量查询的标签（去重）
+  var flushTimer = null;
+
   function tagNorm(s) { return String(s).trim().toLowerCase().replace(/\s+/g, "_"); }
   function tagZh(raw) {
     var k = tagNorm(raw);
-    // 1) 精确命中
+    // 1) 内置词典精确命中
     if (Object.prototype.hasOwnProperty.call(TAG_ZH, k)) return TAG_ZH[k];
     // 2) 变体回退：用基础译名 + 中文后缀，覆盖 _series / season / 年份 / TV 版等一整组标签
     //    例：pokemon_(2019)→宝可梦（2019）、fate_series→Fate（系列）、jujutsu_kaisen_season_2→咒术回战（第2季）
@@ -730,7 +740,75 @@
     else if ((m = /^(.+)_movie$/.exec(k))) { base = m[1]; suffix = "（剧场版）"; }
     else if ((m = /^(.+)_series_\d+$/.exec(k))) { base = m[1]; suffix = "（系列）"; }
     if (base && Object.prototype.hasOwnProperty.call(TAG_ZH, base)) return TAG_ZH[base] + suffix;
+    // 3) 共享缓存：本次会话的内存缓存 → localStorage（GreasyFork 脚本写入的键）
+    if (Object.prototype.hasOwnProperty.call(tagCache, k)) return tagCache[k];
+    try {
+      var cached = window.localStorage ? window.localStorage["Sakugabot_" + k] : null;
+      if (cached) { tagCache[k] = cached; return cached; }
+    } catch (e) {}
     return null;
+  }
+
+  // 未命中的标签入队，延迟批量补全，避免逐条请求刷屏。
+  function enqueueOnline(k) {
+    if (!k || noTranslation[k] || onlineQueue[k]) return;
+    onlineQueue[k] = true;
+    if (flushTimer) return;
+    flushTimer = setTimeout(flushOnline, 150);
+  }
+
+  function flushOnline() {
+    flushTimer = null;
+    var keys = [], k;
+    for (k in onlineQueue) {
+      if (Object.prototype.hasOwnProperty.call(onlineQueue, k)) keys.push(k);
+    }
+    onlineQueue = {};
+    if (!keys.length) return;
+    var BATCH = 40, i;
+    for (i = 0; i < keys.length; i += BATCH) fetchTagBatch(keys.slice(i, i + BATCH));
+  }
+
+  function fetchTagBatch(keys) {
+    var q = "", i;
+    for (i = 0; i < keys.length; i++) {
+      if (i) q += ",";
+      q += encodeURIComponent(keys[i]);
+    }
+    var done = function (data) {
+      if (data && data.results) {
+        for (var j = 0; j < data.results.length; j++) {
+          var it = data.results[j];
+          if (!it || !it.name || !it.main_name) continue;
+          var nk = tagNorm(it.name);
+          tagCache[nk] = it.main_name;
+          try { if (window.localStorage) window.localStorage["Sakugabot_" + nk] = it.main_name; } catch (e) {}
+        }
+      }
+      for (var m = 0; m < keys.length; m++) {
+        if (!tagCache[keys[m]]) noTranslation[keys[m]] = true;
+      }
+      repaintPending();
+    };
+    var fail = function () {
+      for (var m = 0; m < keys.length; m++) noTranslation[keys[m]] = true;
+      repaintPending();
+    };
+    try {
+      if (typeof fetch !== "function") { fail(); return; }
+      fetch("https://sakugabot.pw/api/tags/?name=" + q, { mode: "cors", credentials: "omit" })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(done, fail);
+    } catch (e) { fail(); }
+  }
+
+  // 在线译名回来后清掉 pending 标记并主动重扫，让这些节点补上中文。
+  function repaintPending() {
+    var pendingNodes;
+    try { pendingNodes = document.querySelectorAll('[data-sk-zh-tag="pending"]'); }
+    catch (e) { return; }
+    for (var i = 0; i < pendingNodes.length; i++) pendingNodes[i].removeAttribute("data-sk-zh-tag");
+    if (window.__skZhSweep) window.__skZhSweep();
   }
 
   var SCOPE = "#sk-enh-root, #sk-info-popup, .sk-media-backdrop";
@@ -810,7 +888,8 @@
     var isTarget = false;
     try { isTarget = el.matches(TAG_SEL); } catch (e) { return; }
     if (!isTarget) return;
-    if (el.getAttribute("data-sk-zh-tag") === "1") return;
+    var tagState = el.getAttribute("data-sk-zh-tag");
+    if (tagState === "1" || tagState === "pending") return;
 
     var raw = "";
     if (el.hasAttribute("data-tag")) raw = el.getAttribute("data-tag");
@@ -826,7 +905,18 @@
     if (!raw) return;
 
     var cn = tagZh(raw);
-    if (!cn || !textNode) { el.setAttribute("data-sk-zh-tag", "1"); return; }
+    if (!cn) {
+      // 本地三层都没命中：把标签排队走在线补全，等回填后再装饰。
+      // 用 pending 状态占位，避免 observer 在请求期间反复触发同一节点。
+      if (textNode) {
+        el.setAttribute("data-sk-zh-tag", "pending");
+        enqueueOnline(tagNorm(raw));
+      } else {
+        el.setAttribute("data-sk-zh-tag", "1");
+      }
+      return;
+    }
+    if (!textNode) { el.setAttribute("data-sk-zh-tag", "1"); return; }
     if (textNode.nodeValue.indexOf(cn) >= 0) { el.setAttribute("data-sk-zh-tag", "1"); return; }
     textNode.nodeValue = textNode.nodeValue.replace(/\s+$/, "") + " (" + cn + ") ";
     el.setAttribute("data-sk-zh-tag", "1");
@@ -894,6 +984,12 @@
   }
   window.__skZhSweep = sweep;
   window.__skZhI18nVersion = VERSION;
+  // 版本升级/首次安装时清除旧标记，让已渲染的标签重新走三层查找（含在线补全）。
+  // 已追加过中文的节点不会被重复追加——decorateTagNode 会识别文本里已有的译名。
+  try {
+    var oldMarks = document.querySelectorAll('[data-sk-zh-tag]');
+    for (var mi = 0; mi < oldMarks.length; mi++) oldMarks[mi].removeAttribute('data-sk-zh-tag');
+  } catch (e) {}
   sweep();
   setTimeout(sweep, 0);
   setTimeout(sweep, 200);
