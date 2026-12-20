@@ -1582,19 +1582,19 @@
     // Themed scrollbars for our own scrollable panels — scoped to these specific
     // classes only, since these styles are injected globally into the host page and
     // a broader selector would restyle sakugabooru's own scrollbars too.
-    '.sk-body,.sk-comments-panel,.sk-facet-grid,.sk-chipwrap,.sk-media-box{scrollbar-width:thin;',
+    '.sk-body,.sk-comments-panel,.sk-facet-grid,.sk-chipwrap,.sk-media-box,.sk-tl-rows{scrollbar-width:thin;',
     'scrollbar-color:' + C.amberDim + ' ' + C.bg + ';}',
     '.sk-body::-webkit-scrollbar,.sk-comments-panel::-webkit-scrollbar,.sk-facet-grid::-webkit-scrollbar,',
-    '.sk-chipwrap::-webkit-scrollbar,.sk-media-box::-webkit-scrollbar{width:8px;}',
+    '.sk-chipwrap::-webkit-scrollbar,.sk-media-box::-webkit-scrollbar,.sk-tl-rows::-webkit-scrollbar{width:8px;}',
     '.sk-body::-webkit-scrollbar-track,.sk-comments-panel::-webkit-scrollbar-track,',
     '.sk-facet-grid::-webkit-scrollbar-track,.sk-chipwrap::-webkit-scrollbar-track,',
-    '.sk-media-box::-webkit-scrollbar-track{background:' + C.bg + ';}',
+    '.sk-media-box::-webkit-scrollbar-track,.sk-tl-rows::-webkit-scrollbar-track{background:' + C.bg + ';}',
     '.sk-body::-webkit-scrollbar-thumb,.sk-comments-panel::-webkit-scrollbar-thumb,',
     '.sk-facet-grid::-webkit-scrollbar-thumb,.sk-chipwrap::-webkit-scrollbar-thumb,',
-    '.sk-media-box::-webkit-scrollbar-thumb{background:' + C.amberDim + ';border-radius:4px;}',
+    '.sk-media-box::-webkit-scrollbar-thumb,.sk-tl-rows::-webkit-scrollbar-thumb{background:' + C.amberDim + ';border-radius:4px;}',
     '.sk-body::-webkit-scrollbar-thumb:hover,.sk-comments-panel::-webkit-scrollbar-thumb:hover,',
     '.sk-facet-grid::-webkit-scrollbar-thumb:hover,.sk-chipwrap::-webkit-scrollbar-thumb:hover,',
-    '.sk-media-box::-webkit-scrollbar-thumb:hover{background:' + C.amber + ';}',
+    '.sk-media-box::-webkit-scrollbar-thumb:hover,.sk-tl-rows::-webkit-scrollbar-thumb:hover{background:' + C.amber + ';}',
   ];
   // ---------- styles: Shape and spacing system ----------
   var cssShape = [
@@ -4512,9 +4512,19 @@
       var box = document.createElement('div');
       box.className = 'sk-login-box';
       box.style.maxWidth = '720px';
+      // 真实评论常含 20~30 段，弹窗会被撑满屏幕。限制高度并改成 flex 列布局：
+      // 标题/说明和底部按钮固定，只有中间的段落列表滚动，段再多按钮也始终可见。
+      box.style.maxHeight = '90vh';
+      box.style.boxSizing = 'border-box';
+      box.style.display = 'flex';
+      box.style.flexDirection = 'column';
+      box.style.overflow = 'hidden';
       var close = mountModal(box).close;
 
       function render() {
+        // 删除段落会触发重绘，记住滚动位置，重绘后恢复，避免跳回顶部。
+        var oldRows = box.querySelector('#tl-rows');
+        var prevScroll = oldRows ? oldRows.scrollTop : 0;
         var rows = '';
         for (var i = 0; i < segs.length; i++) {
           var s = segs[i];
@@ -4528,18 +4538,27 @@
           '</div>';
         }
         box.innerHTML =
-          '<div class="sk-login-title">画师时间轴切片（' + segs.length + ' 段）</div>' +
-          '<div style="font-size:11px;color:' + C.dim + ';margin-bottom:8px;line-height:1.5">' +
-            '评论里识别到以下时间段。画师名已按作品标签补全并优先译为中文，可直接修改，✕ 可移除。' +
-            '文件名为「作品(罗马字)_季_集数_画师名」，见每段下方。</div>' +
-          '<div id="tl-rows">' + rows + '</div>' +
-          '<div class="sk-action-status" id="tl-status" style="margin-top:8px"></div>' +
-          '<div style="display:flex;gap:8px;margin-top:10px;align-items:center">' +
-            '<button class="sk-btn" id="tl-go" style="flex:1">确认切片并下载</button>' +
-            '<span class="sk-login-cancel" id="tl-cancel">取消</span>' +
+          // 固定头部：标题 + 说明（flex-shrink:0，不随列表滚动）
+          '<div style="flex:0 0 auto">' +
+            '<div class="sk-login-title">画师时间轴切片（' + segs.length + ' 段）</div>' +
+            '<div style="font-size:11px;color:' + C.dim + ';margin-bottom:8px;line-height:1.5">' +
+              '评论里识别到以下时间段。画师名已按作品标签补全并优先译为中文，可直接修改，✕ 可移除。' +
+              '文件名为「作品(罗马字)_季_集数_画师名」，见每段下方。</div>' +
+          '</div>' +
+          // 可滚动的段落列表：flex:1 + min-height:0 让它在 flex 列里正确收缩并滚动
+          '<div id="tl-rows" class="sk-tl-rows" style="flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;' +
+            'margin:0 -4px;padding:0 4px;border-top:1px solid ' + C.line + ';border-bottom:1px solid ' + C.line + '">' + rows + '</div>' +
+          // 固定底部：状态 + 按钮（flex-shrink:0）
+          '<div style="flex:0 0 auto">' +
+            '<div class="sk-action-status" id="tl-status" style="margin-top:8px"></div>' +
+            '<div style="display:flex;gap:8px;margin-top:10px;align-items:center">' +
+              '<button class="sk-btn" id="tl-go" style="flex:1">确认切片并下载</button>' +
+              '<span class="sk-login-cancel" id="tl-cancel">取消</span>' +
+            '</div>' +
           '</div>';
 
         var rowsHost = box.querySelector('#tl-rows');
+        if (prevScroll) rowsHost.scrollTop = prevScroll;
         rowsHost.onclick = function (e) {
           var del = e.target.closest && e.target.closest('.tl-del');
           if (del) {
